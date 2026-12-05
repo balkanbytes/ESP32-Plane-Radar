@@ -15,6 +15,9 @@
 #endif
 
 #include "config.h"
+#if defined(BOARD_CROWPANEL21)
+#include "hardware/crowpanel21_io.h"
+#endif
 #include "services/radar_location.h"
 #include "ui/radar_range.h"
 #include "ui/status_screens.h"
@@ -26,6 +29,7 @@ volatile unsigned long s_boot_down_ms = 0;
 bool s_long_press_handled = false;
 bool s_boot_interrupt_attached = false;
 
+#if !defined(BOARD_CROWPANEL21)
 void IRAM_ATTR onBootButtonIsr() {
   const bool down = digitalRead(config::kBootPin) == LOW;
   const unsigned long now = millis();
@@ -52,6 +56,11 @@ void initBootButton() {
                   onBootButtonIsr, CHANGE);
   s_boot_interrupt_attached = true;
 }
+#else
+// CrowPanel: the knob push switch sits on the PCF8574, so a sampling task
+// replaces the GPIO interrupt (see hardware/crowpanel21_io.cpp).
+void initBootButton() { crowpanel::inputStart(); }
+#endif
 
 namespace {
 
@@ -198,7 +207,9 @@ void resetWifiCredentials() {
 }
 
 void onConfigPortalApStarted(WiFiManager*) {
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  if (config::kLimitWifiTxPower) {
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  }
   statusScreenPortal();
 #ifdef WM_MDNS
   if (MDNS.begin(config::kPortalHostname)) {
@@ -261,7 +272,9 @@ void stopLanWebPortal() {
 }
 
 void prepareSta() {
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  if (config::kLimitWifiTxPower) {
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  }
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(WIFI_PS_NONE);
   WiFi.setAutoReconnect(true);
@@ -385,12 +398,19 @@ bool wifiShowsSetupScreenOnBoot() {
 }
 
 bool wifiBootButtonPressed() {
+#if defined(BOARD_CROWPANEL21)
+  return crowpanel::knobPressed();
+#else
   return digitalRead(config::kBootPin) == LOW;
+#endif
 }
 
 void bootButtonInit() { initBootButton(); }
 
 bool bootButtonConsumeTap() {
+#if defined(BOARD_CROWPANEL21)
+  return crowpanel::knobConsumeTap();
+#endif
   portENTER_CRITICAL(&s_boot_mux);
   const bool tap = s_boot_tap_pending;
   if (tap) {

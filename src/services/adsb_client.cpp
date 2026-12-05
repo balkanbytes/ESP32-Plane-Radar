@@ -1,6 +1,7 @@
 #include "services/adsb_client.h"
 
 #include <HTTPClient.h>
+#include <WiFi.h>  // WiFiClient (no longer pulled in by HTTPClient on core 3.x)
 #include <WiFiClientSecure.h>
 
 #include <ArduinoJson.h>

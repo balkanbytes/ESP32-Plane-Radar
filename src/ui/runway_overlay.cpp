@@ -165,8 +165,8 @@ bool segmentIntersectsDisc(int x0, int y0, int x1, int y1) {
 void drawBoldRunwayLabel(lgfx::LGFXBase& gfx, const char* ident, int mx, int my) {
   const int tw = gfx.textWidth(ident);
   const int th = gfx.fontHeight();
-  constexpr int kPadX = 2;
-  constexpr int kPadY = 1;
+  constexpr int kPadX = 2 * radar::kUiScale;
+  constexpr int kPadY = 1 * radar::kUiScale;
 
   gfx.setTextDatum(textdatum_t::bottom_center);
   const int left = mx - tw / 2 - kPadX;

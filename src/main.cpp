@@ -7,6 +7,9 @@
 
 #include "config.h"
 #include "hardware/display.h"
+#if defined(BOARD_CROWPANEL21)
+#include "hardware/crowpanel21_io.h"
+#endif
 #include "services/adsb_client.h"
 #include "services/radar_location.h"
 #include "services/wifi_setup.h"
@@ -42,11 +45,31 @@ void onRangeTap() {
   }
 }
 
+#if defined(BOARD_CROWPANEL21)
+/** Knob: clockwise zooms out (larger range), counter-clockwise zooms in. */
+void handleKnobRotation() {
+  const int steps = crowpanel::knobConsumeSteps();
+  if (steps == 0 || !ui::radar::rangeStep(steps)) {
+    return;
+  }
+  char range_label[12];
+  ui::radar::formatCurrentRing3Label(range_label, sizeof(range_label));
+  Serial.printf("Range: %s (outer ~%.0f km)\n", range_label,
+                ui::radar::rangeCurrent().outer_km);
+  if (g_radar_visible && WiFi.status() == WL_CONNECTED) {
+    ui::radarDisplayDraw();
+  }
+}
+#endif
+
 void handleBootButton() {
   bootButtonPollLongPress();
   if (bootButtonConsumeTap()) {
     onRangeTap();
   }
+#if defined(BOARD_CROWPANEL21)
+  handleKnobRotation();
+#endif
 }
 
 // ADS-B fetch runs on its own task: the HTTPS request blocks for ~1-2 s, and

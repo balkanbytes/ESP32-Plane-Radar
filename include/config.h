@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <driver/gpio.h>
@@ -23,11 +24,94 @@ constexpr unsigned long kWifiDownGraceMs = 4000;
 /** Minimum interval between background reconnect tries. */
 constexpr unsigned long kWifiReconnectIntervalMs = 15000;
 
+#if defined(BOARD_CROWPANEL21)
+
+// =====================================================================
+// Elecrow CrowPanel 2.1" rotary display (ESP32-S3R8, ST7701 480×480 RGB)
+// Pin map and panel timing taken from Elecrow's factory firmware
+// (Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-…, RotaryScreen_2_1.ino).
+// =====================================================================
+
+// --- User input: knob push switch (PCF8574 P5) stands in for the C3 BOOT button ---
+constexpr gpio_num_t kBootPin = GPIO_NUM_0;  // unused on this board (BOOT = download mode)
+constexpr unsigned long kBootResetHoldMs = 3000UL;
+/** Ignore knob presses shorter than this (debounce). */
+constexpr unsigned long kBootTapMinMs = 40UL;
+/** Reset hint shown on the "Could not connect" screen. */
+constexpr char kResetHoldText[] = "Hold knob 3 sec";
+
+// Rotary encoder (direct GPIO); sampled every 2 ms like the factory firmware.
+constexpr gpio_num_t kEncoderPinA = GPIO_NUM_42;
+constexpr gpio_num_t kEncoderPinB = GPIO_NUM_4;
+/** Flip if turning clockwise zooms the wrong way. */
+constexpr bool kEncoderReverse = false;
+
+// I2C bus: PCF8574 I/O expander (LCD power/reset, knob switch).
+constexpr gpio_num_t kI2cSda = GPIO_NUM_38;
+constexpr gpio_num_t kI2cScl = GPIO_NUM_39;
+constexpr uint8_t kPcf8574Addr = 0x21;
+constexpr uint8_t kPcfBitLcdPower = 3;
+constexpr uint8_t kPcfBitLcdReset = 4;
+constexpr uint8_t kPcfBitKnobSwitch = 5;  // active LOW
+
+// --- Display: ST7701 2.1" round 480×480, 16-bit RGB bus ---
+constexpr int kDisplayWidth = 480;
+constexpr int kDisplayHeight = 480;
+
+// ST7701 3-wire SPI (init commands only).
+constexpr int8_t kPanelSpiCs = 16;
+constexpr int8_t kPanelSpiSck = 2;
+constexpr int8_t kPanelSpiSda = 1;
+
+// RGB bus.
+constexpr int8_t kPanelDe = 40;
+constexpr int8_t kPanelVsync = 7;
+constexpr int8_t kPanelHsync = 15;
+constexpr int8_t kPanelPclk = 41;
+constexpr int8_t kPanelR[5] = {46, 3, 8, 18, 17};
+constexpr int8_t kPanelG[6] = {14, 13, 12, 11, 10, 9};
+constexpr int8_t kPanelB[5] = {5, 45, 48, 47, 21};
+constexpr int32_t kPanelPclkHz = 12000000;
+/** Two internal-RAM DMA bounce buffers of this many pixels (keeps scan-out
+ *  stable while Wi-Fi and the CPU are also using PSRAM). */
+constexpr size_t kPanelBounceBufferPx = 480 * 20;
+
+/** The factory firmware swaps the red/blue fields of RGB565 for this panel
+ *  (with MADCTL BGR set). Flip if red and blue come out swapped. */
+constexpr bool kPanelSwapRedBlue = true;
+
+constexpr gpio_num_t kBacklightPin = GPIO_NUM_6;
+/** Backlight PWM duty 0–255 (factory default 204 ≈ 80%). */
+constexpr uint8_t kBacklightDuty = 204;
+/** Ambient LED (GPIO43, also UART0 TX); driven low so it stays off. */
+constexpr gpio_num_t kAmbientLedPin = GPIO_NUM_43;
+
+// Same polarity/order flags as the C3 build; colors are handled in the
+// RGB-bus copy instead, so the GC9A01 red/blue workaround stays off.
+constexpr bool kDisplayInvert = false;
+constexpr bool kDisplayRgbOrder = false;
+
+/** Status-screen VLW scale: 36 px font here vs 15 px on the C3, drawn ~1.75×. */
+constexpr float kStatusVlwScale = 15.0f * 1.75f / 36.0f;
+
+/** The C3 Super Mini needs reduced TX power; the CrowPanel does not. */
+constexpr bool kLimitWifiTxPower = false;
+
+#else  // ESP32-C3 Super Mini + GC9A01 (original board)
+
 // --- BOOT button (ESP32-C3 Super Mini, active LOW) ---
 constexpr gpio_num_t kBootPin = GPIO_NUM_9;
 constexpr unsigned long kBootResetHoldMs = 3000UL;
 /** Ignore BOOT taps shorter than this (debounce). */
 constexpr unsigned long kBootTapMinMs = 40UL;
+/** Reset hint shown on the "Could not connect" screen. */
+constexpr char kResetHoldText[] = "Hold BOOT 3 sec";
+
+/** Status-screen VLW scale (1.0 = sizes as designed for the 15 px font). */
+constexpr float kStatusVlwScale = 1.0f;
+
+/** Super Mini antenna/regulator quirk: run Wi-Fi at 8.5 dBm. */
+constexpr bool kLimitWifiTxPower = true;
 
 // --- Display: GC9A01 1.28" round 240×240 (SPI) ---
 constexpr gpio_num_t kDisplayPinRst = GPIO_NUM_0;
@@ -43,6 +127,8 @@ constexpr uint32_t kDisplaySpiWriteHz = 40000000;
 // GC9A01 modules often need invert + BGR for correct black/green output
 constexpr bool kDisplayInvert = true;
 constexpr bool kDisplayRgbOrder = true;
+
+#endif  // BOARD_CROWPANEL21
 
 // --- Radar center defaults (overridden via WiFi setup portal) ---
 constexpr double kDefaultRadarLat = 52.3676;

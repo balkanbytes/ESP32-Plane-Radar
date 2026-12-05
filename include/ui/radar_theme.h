@@ -4,6 +4,50 @@
 
 namespace ui::radar {
 
+#if defined(BOARD_CROWPANEL21)
+
+// 480×480 layout (CrowPanel 2.1"). Geometry is 2× the 240 px design; text is
+// ~1.75×, so labels are larger on the desk but take less of the dial than on
+// the 1.28" screen.
+constexpr int kUiScale = 2;
+constexpr int kSize = 480;
+constexpr int kCenterX = kSize / 2;
+constexpr int kCenterY = kSize / 2;
+
+constexpr int kGridOuterRadius = 214;
+constexpr int kCardinalNorthOffsetY = -2;
+constexpr int kCardinalSouthOffsetY = 5;
+constexpr int kScaleGapFromOuterRing = 12;
+constexpr int kCardinalLabelHeightPx = 25;
+constexpr int kScaleBelowCardinalPx = 5;
+constexpr int kRingCount = 4;
+constexpr float kGridStrokeHalfWidth = 1.5f;
+constexpr int kCenterDotRadius = 4;
+
+constexpr int kAircraftNoseLenPx = 16;
+constexpr int kAircraftTailLenPx = 6;
+constexpr int kAircraftTailHalfPx = 8;
+constexpr float kAircraftTrackHorizonSec = 60.0f;
+constexpr int kAircraftSpeedLineMinPx = 4;
+constexpr float kAircraftTrackRefOuterKm = 13.3f;
+constexpr float kAircraftTrackLengthScale = 1.5f / 5.0f;
+constexpr float kAircraftTrackLineHalfWidth = 1.5f;
+
+constexpr float kRunwayLineWidthPx = 3.0f;
+constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
+constexpr int kRunwayLabelHeightPx = kCardinalLabelHeightPx;
+constexpr int kRunwayLabelGapPx = 6;
+constexpr int kAircraftLabelGapPx = 3;
+constexpr int kAircraftInsideRingInsetPx =
+    kAircraftNoseLenPx + kAircraftTailHalfPx + 2;
+
+constexpr int kBeyondRingDotRadiusPx = 7;
+constexpr int kBeyondRingScreenMarginPx = 4;
+constexpr int kAircraftTagLabelHeightPx = 23;
+
+#else  // 240×240 layout (C3 Super Mini + GC9A01)
+
+constexpr int kUiScale = 1;
 constexpr int kSize = 240;
 constexpr int kCenterX = kSize / 2;
 constexpr int kCenterY = kSize / 2;
@@ -61,6 +105,8 @@ constexpr int kBeyondRingDotRadiusPx = 4;
 constexpr int kBeyondRingScreenMarginPx = 2;
 /** Target cap height (px) for aircraft tags (bold, slightly above scale label). */
 constexpr int kAircraftTagLabelHeightPx = 13;
+
+#endif  // BOARD_CROWPANEL21
 
 /** RGB565 palette targets (applied in initPalette). */
 constexpr uint8_t kBgR = 4;

@@ -53,3 +53,17 @@ jobs:
             .pio/build/supermini/firmware.bin
             .pio/build/supermini/bootloader.bin
             .pio/build/supermini/partitions.bin
+
+      - name: Build (CrowPanel 2.1")
+        run: pio run -e crowpanel21
+
+      - name: Upload CrowPanel firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: plane-radar-crowpanel21
+          if-no-files-found: error
+          path: |
+            .pio/build/crowpanel21/firmware.factory.bin
+            .pio/build/crowpanel21/firmware.bin
+            .pio/build/crowpanel21/bootloader.bin
+            .pio/build/crowpanel21/partitions.bin

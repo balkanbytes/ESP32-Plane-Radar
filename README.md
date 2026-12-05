@@ -78,7 +78,7 @@ Preset and miles/km choice persist across reboot (`planeradar` NVS namespace).
 
 - **Inside the outer ring** — red heading triangle, magenta speed vector (clipped at the ring), callsign / type / altitude tags
 - **Outside the ring** (still within ADS-B fetch) — small **red dot on the screen rim** at the correct bearing (direction cue; not distance-accurate past the ring)
-- **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**
+- **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**. A tag that would cover another tag, another aircraft or the range label moves to the nearest free spot that is still on screen (other side, or up to one tag height up/down) and gets a thin grey leader line to its aircraft
 
 As range decreases (or aircraft approach), targets move inward; beyond-ring dots become full symbols when they cross the outer ring.
 
@@ -88,6 +88,58 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 - Fetch radius: `ui::radar::fetchRadiusKm()` — scales with the active preset to roughly the screen edge (so rim dots have data)
 - Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
 - Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
+
+## CrowPanel 2.1″ version (ESP32-S3, 480×480)
+
+The same firmware also builds for the **Elecrow CrowPanel 2.1″ HMI ESP32 Rotary Display** (ESP32-S3R8, 16 MB flash, 8 MB PSRAM, 2.1″ 480×480 round IPS, rotary knob, own case). No wiring or printing is needed.
+
+<img width="400" alt="CrowPanel 2.1 preview at the 16 mi range" src="docs/crowpanel21-preview.png" />
+
+*Rendered on a PC from the firmware's own drawing code at 480×480, using a real adsb.fi snapshot north-west of Boston (two Hanscom arrivals west, Logan traffic south-east).*
+
+### Controls
+
+| Action | Effect |
+|--------|--------|
+| **Turn knob** | Clockwise → larger range, counter-clockwise → smaller (5 / 10 / 15 / 25 km); saved to flash |
+| **Press knob** | Cycle range preset (same as BOOT tap on the C3) |
+| **Hold knob 3 s** | Clear Wi‑Fi, location, and units; reboot into setup portal |
+
+The case's **BOOT** and **RESET** buttons are only used for flashing.
+
+### Flash
+
+1. Connect the CrowPanel's USB‑C port to the computer.
+2. Hold **BOOT**, tap **RESET**, release **BOOT** (download mode).
+3. Flash `plane-radar-crowpanel21-*.bin` from **Releases** (or `.pio/build/crowpanel21/firmware.factory.bin` from your own build) at **0x0** with [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge.
+4. Tap **RESET**. Wi‑Fi setup is the same as above.
+
+Or build and upload with PlatformIO:
+
+```bash
+pio run -e crowpanel21 -t upload
+pio device monitor -e crowpanel21
+```
+
+The `crowpanel21` env uses the [pioarduino](https://github.com/pioarduino/platform-espressif32) platform (Arduino‑ESP32 3.3.x), which PlatformIO downloads automatically.
+
+To go back to Elecrow's demo, flash `factory_firmware/firmware/RotaryScreen_2_1_*_merged.bin` from [Elecrow's repo](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen) at 0x0.
+
+### How it is put together
+
+- **Panel:** Arduino_GFX 1.6.7 with the exact settings from Elecrow's factory firmware: ST7701 init sequence over 3‑wire SPI (GPIO 16/2/1), RGB bus pins and timing, 12 MHz pixel clock, DMA bounce buffers, MADCTL BGR, LCD power/reset through the PCF8574 (I2C 0x21 on GPIO 38/39), backlight PWM on GPIO 6.
+- **Drawing:** unchanged LovyanGFX UI code drawn into a 480×480 RGB565 canvas in PSRAM; `displayPresent()` copies it to the panel once per frame, so there is no flicker.
+- **Layout:** the 480 px values are in `include/ui/radar_theme.h` (geometry 2×, text ~1.75× the 240 px design). Text uses Noto Sans Bold 36 (`data/ui_font_36.vlw`, same TFT_eSPI set as the 15 px font).
+- **Knob:** encoder on GPIO 42/4 sampled every 2 ms, push switch on PCF8574 P5 (`src/hardware/crowpanel21_io.cpp`).
+- **Wi‑Fi:** full TX power (the 8.5 dBm limit is only for the C3 Super Mini).
+
+If something looks off on first boot, these switches are in `include/config.h` (CrowPanel section):
+
+| Symptom | Setting |
+|---------|---------|
+| Red and blue swapped | `kPanelSwapRedBlue` |
+| Knob zooms the wrong way | `kEncoderReverse` |
+| Too bright / too dim | `kBacklightDuty` (0–255) |
 
 ## Configuration
 
@@ -110,9 +162,10 @@ Range presets: `include/ui/radar_range.h` (`kRangePresets`).
 include/
   config.h
   hardware/
-    lgfx_config.hpp
+    lgfx_config.hpp       — GC9A01 device (C3) or 480×480 canvas (CrowPanel)
     display.h
     display_font.h
+    crowpanel21_io.h      — CrowPanel PCF8574 + knob
   data/
     large_airports.h
   ui/
@@ -126,7 +179,8 @@ include/
     radar_location.h
     adsb_client.h
 data/
-  ui_font.vlw              — embedded smooth UI font (Noto Sans Bold)
+  ui_font.vlw              — embedded smooth UI font (Noto Sans Bold 15)
+  ui_font_36.vlw           — CrowPanel UI font (Noto Sans Bold 36)
 scripts/
   build_large_airports.py
 src/
@@ -190,8 +244,8 @@ Put the board in download mode (hold **BOOT**, tap **RESET**), then flash with C
 
 | Workflow | When | Output |
 |----------|------|--------|
-| [Build](.github/workflows/build.yml) | Push / PR to `main` | Artifact `plane-radar-supermini` (merged + split `.bin` files, ~90 days) |
-| [Release](.github/workflows/release.yml) | Git tag `v*` (e.g. `v1.0.0`) | GitHub Release asset `plane-radar-v1.0.0.bin` + `.sha256` |
+| [Build](.github/workflows/build.yml) | Push / PR to `main` | Artifacts `plane-radar-supermini` and `plane-radar-crowpanel21` (merged + split `.bin` files, ~90 days) |
+| [Release](.github/workflows/release.yml) | Git tag `v*` (e.g. `v1.0.0`) | GitHub Release assets `plane-radar-v1.0.0.bin` and `plane-radar-crowpanel21-v1.0.0.bin` + `.sha256` |
 
 To ship a version users can download:
 
@@ -207,3 +261,4 @@ The release workflow builds firmware in CI and attaches the merged image to the 
 - [LovyanGFX](https://github.com/lovyan03/LovyanGFX)
 - [WiFiManager](https://github.com/tzapu/WiFiManager)
 - [ArduinoJson](https://github.com/bblanchon/ArduinoJson)
+- [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) 1.6.7 (CrowPanel panel driver only)

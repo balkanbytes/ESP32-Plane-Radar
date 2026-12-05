@@ -2,21 +2,35 @@
 
 #include "hardware/display.h"
 
+#if defined(BOARD_CROWPANEL21)
+// Noto Sans Bold 36 (same TFT_eSPI smooth-font set as the 15 px C3 font) so
+// text stays crisp at 480×480 instead of being upscaled.
+extern "C" {
+extern const uint8_t _binary_data_ui_font_36_vlw_start[] asm(
+    "_binary_data_ui_font_36_vlw_start");
+extern const uint8_t _binary_data_ui_font_36_vlw_end[] asm(
+    "_binary_data_ui_font_36_vlw_end");
+}
+#define UI_FONT_START _binary_data_ui_font_36_vlw_start
+#define UI_FONT_END _binary_data_ui_font_36_vlw_end
+#else
 extern "C" {
 extern const uint8_t _binary_data_ui_font_vlw_start[] asm(
     "_binary_data_ui_font_vlw_start");
 extern const uint8_t _binary_data_ui_font_vlw_end[] asm("_binary_data_ui_font_vlw_end");
 }
+#define UI_FONT_START _binary_data_ui_font_vlw_start
+#define UI_FONT_END _binary_data_ui_font_vlw_end
+#endif
 
 namespace {
 
 bool s_vlw_loaded = false;
 
-const uint8_t* vlwData() { return _binary_data_ui_font_vlw_start; }
+const uint8_t* vlwData() { return UI_FONT_START; }
 
 size_t vlwDataLen() {
-  return static_cast<size_t>(_binary_data_ui_font_vlw_end -
-                               _binary_data_ui_font_vlw_start);
+  return static_cast<size_t>(UI_FONT_END - UI_FONT_START);
 }
 
 bool vlwActiveOn(const lgfx::LGFXBase& gfx) {

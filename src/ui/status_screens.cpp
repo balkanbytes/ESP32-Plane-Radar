@@ -13,14 +13,17 @@
 
 namespace {
 
-constexpr int kLineGap = 6;
+/** 1 on the 240 px display, 2 on the 480 px CrowPanel. */
+constexpr int kUiScale = config::kDisplayWidth / 240;
+
+constexpr int kLineGap = 6 * kUiScale;
 const int kCenterX = config::kDisplayWidth / 2;
 const int kCenterY = config::kDisplayHeight / 2;
 
 constexpr int kSpinnerDotCount = 10;
-constexpr int kSpinnerRadius = 113;
-constexpr int kSpinnerDotRadius = 2;
-constexpr int kSpinnerEraseRadius = 4;
+constexpr int kSpinnerRadius = 113 * kUiScale;
+constexpr int kSpinnerDotRadius = 2 * kUiScale;
+constexpr int kSpinnerEraseRadius = 4 * kUiScale;
 constexpr float kSpinnerStepDeg = 6.0f;
 
 struct SpinnerDot {
@@ -31,7 +34,7 @@ struct SpinnerDot {
 
 char s_connecting_ssid[33];
 char s_ssid_line[33];
-constexpr int kConnectingTextMaxWidthPx = 220;
+constexpr int kConnectingTextMaxWidthPx = 220 * kUiScale;
 float s_spinner_angle_deg = -90.0f;
 SpinnerDot s_spinner_dots[kSpinnerDotCount];
 bool s_connecting_text_drawn = false;
@@ -56,13 +59,13 @@ int lineHeightGfx(const lgfx::GFXfont* font) {
 }
 
 int lineHeightVlw(float size) {
-  displayFontSetSmoothSize(tft, size);
+  displayFontSetSmoothSize(tft, size * config::kStatusVlwScale);
   return tft.fontHeight();
 }
 
 void applyLineStyle(const TextLine& line) {
   if (displayFontIsSmooth()) {
-    displayFontSetSmoothSize(tft, line.vlw_size);
+    displayFontSetSmoothSize(tft, line.vlw_size * config::kStatusVlwScale);
   } else {
     displayFontSetBitmap(tft, line.gfx_font);
   }
@@ -100,7 +103,7 @@ constexpr float kConnectingDetailVlw = 0.92f;
 
 void applyConnectingDetailStyle() {
   if (displayFontIsSmooth()) {
-    displayFontSetSmoothSize(tft, kConnectingDetailVlw);
+    displayFontSetSmoothSize(tft, kConnectingDetailVlw * config::kStatusVlwScale);
   } else {
     displayFontSetBitmap(tft, &kConnectingGfxDetail);
   }
@@ -136,7 +139,7 @@ void drawConnectingText() {
   const int detail_h = tft.fontHeight();
   const int total_h = detail_h * 2 + kLineGap;
   const int block_top = (config::kDisplayHeight - total_h) / 2;
-  constexpr int kPanelPadY = 8;
+  constexpr int kPanelPadY = 8 * kUiScale;
   tft.fillRect(kCenterX - kConnectingTextMaxWidthPx / 2, block_top - kPanelPadY,
                kConnectingTextMaxWidthPx, total_h + kPanelPadY * 2, config::kColorBlack);
 
@@ -192,6 +195,7 @@ void statusScreenConnectingBegin(const char* ssid) {
   s_connecting_text_drawn = false;
   drawConnectingText();
   drawSpinnerDots();
+  displayPresent();
 }
 
 void statusScreenConnectingTick() {
@@ -204,6 +208,7 @@ void statusScreenConnectingTick() {
     s_spinner_angle_deg -= 360.0f;
   }
   drawSpinnerDots();
+  displayPresent();
 }
 
 void statusScreenPortal() {
@@ -217,6 +222,7 @@ void statusScreenPortal() {
   };
   drawTextBlock(config::kColorYellow, config::kTextOnYellow, lines,
                 sizeof(lines) / sizeof(lines[0]));
+  displayPresent();
 }
 
 void statusScreenConnectFailed() {
@@ -224,11 +230,12 @@ void statusScreenConnectFailed() {
       {"Could not connect", 1.15f, &kGfxTitle},
       {"Check Wi-Fi password", 1.0f, &kGfxBody},
       {"and signal strength.", 1.0f, &kGfxBody},
-      {"Hold BOOT 3 sec", 1.0f, &kGfxBody},
+      {config::kResetHoldText, 1.0f, &kGfxBody},
       {"to reset Wi-Fi", 1.0f, &kGfxBody},
   };
   drawTextBlock(config::kColorYellow, config::kTextOnYellow, lines,
                 sizeof(lines) / sizeof(lines[0]));
+  displayPresent();
 }
 
 void statusScreenWifiReset() {
@@ -238,4 +245,5 @@ void statusScreenWifiReset() {
   };
   drawTextBlock(config::kColorYellow, config::kTextOnYellow, lines,
                 sizeof(lines) / sizeof(lines[0]));
+  displayPresent();
 }

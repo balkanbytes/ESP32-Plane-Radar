@@ -431,30 +431,72 @@ int measureTagBlockWidth(const services::adsb::Aircraft& plane) {
   return max_w;
 }
 
-void drawAircraftTag(int x, int y, const services::adsb::Aircraft& plane) {
+struct TagBox {
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+  bool on_right = true;
+  /** Moved from the original spot; drawn with a leader line. */
+  bool displaced = false;
+};
+
+bool boxesOverlap(const TagBox& a, const TagBox& b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom &&
+         b.top < a.bottom;
+}
+
+/** All four corners inside the round panel's visible disc. */
+bool boxInsideDisc(const TagBox& b) {
+  const int r = radar::kSize / 2 - 1;
+  const int r_sq = r * r;
+  for (int x : {b.left, b.right}) {
+    for (int y : {b.top, b.bottom}) {
+      if (distSqFromCenter(x, y) > r_sq) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+int symbolHalfPx() {
+  return radar::kAircraftNoseLenPx + radar::kAircraftTailHalfPx;
+}
+
+/** Tag block beside the symbol at (x, y), on the given side, shifted by dy.
+ *  dy = 0 on the side facing the center is the original placement. */
+TagBox tagBoxAt(int x, int y, bool on_right, int dy, int block_w, int block_h) {
+  TagBox box;
+  box.on_right = on_right;
+  if (on_right) {
+    box.left = std::min(x + symbolHalfPx() + radar::kAircraftLabelGapPx,
+                        radar::kSize - block_w - 1);
+    box.right = box.left + block_w;
+  } else {
+    box.right = std::max(x - symbolHalfPx() - radar::kAircraftLabelGapPx,
+                         block_w + 1);
+    box.left = box.right - block_w;
+  }
+  box.top = std::max(1, std::min(y - block_h / 2 + dy, radar::kSize - block_h - 1));
+  box.bottom = box.top + block_h;
+  return box;
+}
+
+void drawAircraftTag(const TagBox& box, const services::adsb::Aircraft& plane) {
   initTagLabelMetrics();
   applyTagStyle();
 
   const int line_h = s_draw->fontHeight();
-  const int block_w = measureTagBlockWidth(plane);
-  const int block_h = line_h * 3;
-  int ly = y - block_h / 2;
-
-  const int symbol_half =
-      radar::kAircraftNoseLenPx + radar::kAircraftTailHalfPx;
-  // West (left): tag toward center on the right; east (right): tag on the left.
-  const bool tag_on_right = x < radar::kCenterX;
+  int ly = box.top;
   int anchor_x = 0;
-  if (tag_on_right) {
-    anchor_x = x + symbol_half + radar::kAircraftLabelGapPx;
-    anchor_x = std::min(anchor_x, radar::kSize - block_w - 1);
+  if (box.on_right) {
+    anchor_x = box.left;
     s_draw->setTextDatum(textdatum_t::top_left);
   } else {
-    anchor_x = x - symbol_half - radar::kAircraftLabelGapPx;
-    anchor_x = std::max(anchor_x, block_w + 1);
+    anchor_x = box.right;
     s_draw->setTextDatum(textdatum_t::top_right);
   }
-  ly = std::max(1, std::min(ly, radar::kSize - block_h - 1));
 
   if (plane.callsign[0] != '\0') {
     s_draw->setTextColor(radar::kColorLabel, radar::kColorBackground);
@@ -496,6 +538,113 @@ void sortDrawItemsFarFirst(AircraftDrawItem* items, size_t count) {
       --j;
     }
     items[j] = key;
+  }
+}
+
+/**
+ * Tag placement with simple collision avoidance. Aircraft nearest the center
+ * are placed first. Each tag starts at the original spot (beside the symbol,
+ * toward the center); only if that box overlaps an already placed tag, another
+ * aircraft symbol or the range label does it try the other side and
+ * vertical shifts of up to one tag height, keeping only boxes fully visible
+ * on the round panel, and drawing a leader line to the aircraft. If
+ * nothing fits, the original spot is used.
+ */
+void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
+                      const services::adsb::Aircraft* planes) {
+  initTagLabelMetrics();
+  applyTagStyle();
+  const int line_h = s_draw->fontHeight();
+  const int block_h = line_h * 3;
+  const int sym = symbolHalfPx();
+
+  // Static: rendering only runs on the loop task, and the C3 loop stack is 8 KB.
+  static TagBox symbols[services::adsb::kMaxAircraft];
+  static TagBox placed[services::adsb::kMaxAircraft];
+  static bool has_tag[services::adsb::kMaxAircraft];
+  for (size_t d = 0; d < count; ++d) {
+    has_tag[d] = false;
+    symbols[d].left = items[d].x - sym;
+    symbols[d].right = items[d].x + sym;
+    symbols[d].top = items[d].y - sym;
+    symbols[d].bottom = items[d].y + sym;
+  }
+
+  TagBox scale_label;
+  {
+    const int pad_x = 3 * radar::kUiScale;
+    const int pad_y = 2 * radar::kUiScale;
+    const int anchor_x = radar::kCenterX + radar::kGridOuterRadius -
+                         radar::kScaleGapFromOuterRing;
+    scale_label.left = anchor_x - s_scale_label_max_w - pad_x;
+    scale_label.right = anchor_x + pad_x;
+    scale_label.top = radar::kCenterY - s_scale_label_h / 2 - pad_y;
+    scale_label.bottom = radar::kCenterY + s_scale_label_h / 2 + pad_y;
+  }
+
+  // Up to a full block (3 lines) up or down, so a tag can clear a neighbour's.
+  const int shifts[] = {0,          -line_h,     line_h,     -2 * line_h,
+                        2 * line_h, -3 * line_h, 3 * line_h};
+
+  // items[] is sorted far-first; walk it backwards so near aircraft win.
+  for (size_t n = count; n-- > 0;) {
+    const auto& plane = planes[items[n].index];
+    const int block_w = measureTagBlockWidth(plane);
+    const bool toward_center = items[n].x < radar::kCenterX;
+
+    auto collides = [&](const TagBox& box) {
+      if (boxesOverlap(box, scale_label)) {
+        return true;
+      }
+      for (size_t k = 0; k < count; ++k) {
+        if (k != n && boxesOverlap(box, symbols[k])) {
+          return true;
+        }
+        if (has_tag[k] && boxesOverlap(box, placed[k])) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const TagBox original =
+        tagBoxAt(items[n].x, items[n].y, toward_center, 0, block_w, block_h);
+    TagBox chosen = original;
+    if (collides(original)) {
+      bool found = false;
+      for (bool side : {toward_center, !toward_center}) {
+        for (int dy : shifts) {
+          const TagBox cand =
+              tagBoxAt(items[n].x, items[n].y, side, dy, block_w, block_h);
+          if (boxInsideDisc(cand) && !collides(cand)) {
+            chosen = cand;
+            chosen.displaced = true;
+            found = true;
+            break;
+          }
+        }
+        if (found) {
+          break;
+        }
+      }
+    }
+    placed[n] = chosen;
+    has_tag[n] = true;
+  }
+
+  // Leader lines first so tag text is drawn over them.
+  const uint16_t leader = s_draw->color565(150, 150, 150);
+  for (size_t d = 0; d < count; ++d) {
+    if (!placed[d].displaced) {
+      continue;
+    }
+    const TagBox& b = placed[d];
+    const int ex = b.on_right ? b.left : b.right;
+    const int ey = std::max(b.top, std::min(items[d].y, b.bottom));
+    s_draw->drawLine(items[d].x, items[d].y, ex, ey, leader);
+  }
+  for (size_t d = 0; d < count; ++d) {
+    drawAircraftTag(placed[d], planes[items[d].index]);
   }
 }
 
@@ -573,10 +722,7 @@ void drawAircraft() {
                     planes[i].gs_knots, radar::kColorTrackVector);
     drawHeadingTriangle(x, y, planes[i].nose_deg, radar::kColorAircraft);
   }
-  for (size_t d = 0; d < draw_count; ++d) {
-    const size_t i = items[d].index;
-    drawAircraftTag(items[d].x, items[d].y, planes[i]);
-  }
+  placeAndDrawTags(items, draw_count, planes);
 }
 
 void applyCardinalStyle() {
@@ -608,8 +754,8 @@ void drawScaleLabelWithBackground(const char* text, int x, int y) {
 
   const int tw = s_draw->textWidth(text);
   const int th = s_draw->fontHeight();
-  constexpr int kPadX = 3;
-  constexpr int kPadY = 2;
+  constexpr int kPadX = 3 * radar::kUiScale;
+  constexpr int kPadY = 2 * radar::kUiScale;
 
   const int left = x - tw - kPadX;
   const int top = y - th / 2 - kPadY;
@@ -718,11 +864,27 @@ void renderFrame() {
   tft.setTextDatum(textdatum_t::top_left);
 }
 
+#if defined(BOARD_CROWPANEL21)
+// tft is already an off-screen canvas here, so draw into it and present.
+void renderToCanvas() {
+  const DrawScope scope(tft);
+  drawStaticGrid(tft);
+  drawAircraft();
+  tft.setTextDatum(textdatum_t::top_left);
+  displayPresent();
+}
+#endif
+
 }  // namespace
 
 void radarDisplayDraw() {
   initPalette();
   initLabelMetrics();
+
+#if defined(BOARD_CROWPANEL21)
+  renderToCanvas();
+  return;
+#endif
 
   if (ensureFrameSprite()) {
     renderFrame();
@@ -738,6 +900,12 @@ void radarDisplayDraw() {
 
 void radarDisplayRefreshAircraft() {
   initPalette();
+
+#if defined(BOARD_CROWPANEL21)
+  initLabelMetrics();
+  renderToCanvas();
+  return;
+#endif
 
   if (ensureFrameSprite()) {
     renderFrame();
