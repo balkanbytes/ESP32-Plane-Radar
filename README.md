@@ -76,7 +76,7 @@ Preset and miles/km choice persist across reboot (`planeradar` NVS namespace).
 ### Runways
 
 - Major airports from OurAirports (`large_airport`), plus any idents in `EXTRA_IDENTS` in `scripts/build_large_airports.py` (ships with `KBED`, Hanscom Field); all open runway strips in range (helipads excluded)
-- Teal runway lines with one ICAO label per airport (e.g. `KJFK`), placed beside the runways (on the side facing away from the center when there's room) so it never covers them; toggle in the Wi‑Fi setup portal
+- Teal runway lines with one ICAO label per airport (e.g. `KJFK`), placed off the runways and off their approach paths: each runway's centerline is extended 8 km (about 4 NM) past both ends, and the label goes in the direction around the airport where it can sit closest while staying a label height clear of all of them (worked out once per range or location change); toggle in the Wi‑Fi setup portal
 - Update the embedded list: `python3 scripts/build_large_airports.py`
 
 ### Aircraft
