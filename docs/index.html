@@ -24,12 +24,14 @@
 <body>
 <main>
   <h1>Plane Radar</h1>
-  <p class="lead">Puts the Plane Radar firmware on an ESP32-C3 Super Mini. Use Chrome or Edge on a computer.</p>
+  <p class="lead">Puts the Plane Radar firmware on an ESP32-C3 Super Mini. Works in Chrome or Edge on a Windows 10 or 11 PC or a Mac. Edge is already on every Windows PC.</p>
   <img src="c3-screens.png" alt="Three radar screens: normal traffic, a nearby plane with its flight card, and an emergency">
 
+  <p>First close any program that talks to USB gadgets, like Betaflight, ExpressLRS Configurator, Cura or the Arduino IDE. Only one program can use the board at a time.</p>
   <ol>
-    <li>Plug the board into this computer with a USB-C cable.</li>
-    <li>Click Install below. A list pops up: pick <b>USB JTAG/serial debug unit</b> and click Connect.</li>
+    <li>Plug the board into this computer with a USB-C cable. If your Mac asks whether to allow the accessory to connect, click Allow.</li>
+    <li>Click Install below. A list pops up: pick the board and click Connect.<br>
+      On Windows it's <b>USB Serial Device (COM…)</b> or <b>USB JTAG/serial debug unit (COM…)</b>. On a Mac it's <b>USB JTAG/serial debug unit</b>. Not sure which one? Unplug the board and watch which one disappears.</li>
     <li>In the window that opens, click <b>Install Plane Radar</b>, then <b>Install</b> to confirm. It takes about a minute.</li>
     <li>When it says it's done, close the window, unplug the board and plug it back in.</li>
   </ol>
@@ -37,13 +39,13 @@
   <div class="install">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">Install</button>
-      <div slot="unsupported" class="note">This browser can't talk to the board. Open this page in Chrome or Edge on a computer (phones and Safari won't work).</div>
+      <div slot="unsupported" class="note">This browser can't talk to the board. Open this page in Chrome or Edge on a Windows 10 or 11 PC or a Mac. Safari, phones and Windows 7 or 8 won't work.</div>
       <div slot="not-allowed" class="note">This page has to be opened over https to work.</div>
     </esp-web-install-button>
   </div>
 
   <div class="note">
-    <b>Nothing in the list?</b> Some USB cables only charge, so try another one. If that doesn't help, unplug the board, hold its BOOT button while you plug it back in, then let go and click Install again.
+    <b>Board not in the list?</b> Try another cable (some only charge) or another USB port. Still nothing? Hold the BOOT button on the board while you plug it in, then click Install again.
   </div>
 
   <p>After it restarts, set it up from your phone: join the Wi-Fi network <b>PlaneRadar-Setup</b>, pick your home Wi-Fi, and paste your location from Google Maps.</p>

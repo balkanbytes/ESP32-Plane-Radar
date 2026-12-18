@@ -36,15 +36,17 @@ The numbers are what's printed next to the pins on the board. If your display ha
 
 ## Putting the firmware on it
 
-You need a computer with Chrome or Edge.
+You need a Windows 10 or 11 PC or a Mac, with Chrome or Edge. Edge is already on every Windows PC. Windows 7 and 8, Safari and phones won't work.
 
-1. Plug the board into your computer with a USB-C cable.
+Before you start, close any program that talks to USB gadgets, like Betaflight, ExpressLRS Configurator, Cura or the Arduino IDE. Only one program can use the board at a time.
+
+1. Plug the board into your computer with a USB-C cable. If your Mac asks whether to allow the accessory to connect, click Allow.
 2. Open the [installer page](https://balkanbytes.github.io/ESP32-Plane-Radar/) and click Install.
-3. Pick "USB JTAG/serial debug unit" in the list and click Connect.
+3. A list pops up. Pick the board and click Connect. On Windows it shows up as "USB Serial Device (COM…)" or "USB JTAG/serial debug unit (COM…)", on a Mac as "USB JTAG/serial debug unit". Not sure which one? Unplug the board and watch which one disappears.
 4. Click "Install Plane Radar", then Install to confirm. It takes about a minute.
 5. Unplug the board and plug it back in.
 
-If the board isn't in the list, try another USB cable, since some only charge. If that doesn't help, hold the BOOT button on the board while you plug it in, then try again.
+If the board isn't in the list at all, try another cable (some only charge) or another USB port. Still nothing? Hold the BOOT button on the board while you plug it in, then try again.
 
 Updating later works the same way and keeps your Wi-Fi and settings.
 
