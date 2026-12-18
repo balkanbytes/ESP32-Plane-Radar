@@ -31,24 +31,51 @@ constexpr unsigned long kBackoffAfterErrorMs = 60UL * 1000UL;
 constexpr unsigned long kEntryMaxAgeMs = 12UL * 60UL * 60UL * 1000UL;
 constexpr float kPlausibleDetourFactor = 1.2f;
 constexpr float kPlausibleSlackKm = 100.0f;
+constexpr float kHeadingCheckMinKnots = 80.0f;
+constexpr float kHeadingCheckMinKm = 80.0f;
+constexpr float kHeadingToleranceDeg = 100.0f;
+
+/** On-demand charter and fractional operators: their flight numbers don't
+ *  stand for fixed routes. NetJets (US, Europe), Flexjet, XO, Jet Linx,
+ *  Executive Jet Management, VistaJet, Cobalt Air (PlaneSense), Solairus. */
+constexpr const char* kOnDemandOperators[] = {"EJA", "NJE", "LXJ", "XOJ", "JTL",
+                                              "EJM", "VJT", "CNS", "TWY"};
 constexpr int kHttpOk = 200;
 constexpr int kHttpNotFound = 404;
 constexpr int kHttpTooManyRequests = 429;
 
-enum class State : uint8_t { kEmpty, kFound, kUnknown, kImplausible, kError };
+enum class State : uint8_t { kEmpty, kFound, kUnknown, kError };
+
+struct Airport {
+  char code[5];
+  float lat;
+  float lon;
+  bool has_pos;
+};
 
 struct Entry {
   char callsign[9];
-  Route route;
   State state;
+  /** Origin, [midpoint], destination. */
+  uint8_t airport_count;
+  Airport airports[3];
+  /** Leg that fits the aircraft at the last check (start index), or -1. */
+  int8_t shown_leg;
   unsigned long looked_up_ms;
   unsigned long last_seen_ms;
 };
 
-struct Candidate {
-  char callsign[9];
+/** Where an aircraft was and how it was moving at the last fetch. */
+struct Fix {
   float lat;
   float lon;
+  float track_deg;
+  float gs_knots;
+};
+
+struct Candidate {
+  char callsign[9];
+  Fix fix;
   float dist_km;
 };
 
@@ -112,46 +139,36 @@ bool needsLookup(const Entry* e, unsigned long now) {
 bool isUpperAlpha(char c) { return c >= 'A' && c <= 'Z'; }
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
-/** IATA code if the airport has one, else ICAO. */
-void copyAirportCode(JsonObjectConst airport, char* out) {
-  out[0] = '\0';
-  const char* iata = airport["iata_code"].as<const char*>();
-  const char* icao = airport["icao_code"].as<const char*>();
+/** IATA code if the airport has one, else ICAO; and its position. */
+bool readAirport(JsonObjectConst json, Airport* out) {
+  out->code[0] = '\0';
+  out->has_pos = false;
+  if (json.isNull()) {
+    return false;
+  }
+  const char* iata = json["iata_code"].as<const char*>();
+  const char* icao = json["icao_code"].as<const char*>();
   const char* pick = nullptr;
   if (iata != nullptr && strlen(iata) == 3) {
     pick = iata;
   } else if (icao != nullptr && strlen(icao) >= 3 && strlen(icao) <= 4) {
     pick = icao;
   }
-  if (pick != nullptr) {
-    strncpy(out, pick, 4);
-    out[4] = '\0';
-  }
-}
-
-bool airportLatLon(JsonObjectConst airport, float* lat, float* lon) {
-  if (!airport["latitude"].is<float>() || !airport["longitude"].is<float>()) {
+  if (pick == nullptr) {
     return false;
   }
-  *lat = airport["latitude"].as<float>();
-  *lon = airport["longitude"].as<float>();
+  strncpy(out->code, pick, 4);
+  out->code[4] = '\0';
+  if (json["latitude"].is<float>() && json["longitude"].is<float>()) {
+    out->lat = json["latitude"].as<float>();
+    out->lon = json["longitude"].as<float>();
+    out->has_pos = true;
+  }
   return true;
 }
 
-/** Leg a->b is plausible for the aircraft, or the coordinates are missing. */
-bool legPlausible(const Candidate& c, JsonObjectConst a, JsonObjectConst b) {
-  float alat, alon, blat, blon;
-  if (!airportLatLon(a, &alat, &alon) || !airportLatLon(b, &blat, &blon)) {
-    return true;  // nothing to check against; trust the database
-  }
-  return isPlausible(c.lat, c.lon, alat, alon, blat, blon);
-}
-
-/**
- * Ask adsbdb for one callsign. Multi-stop routes (origin, midpoint,
- * destination) report whichever leg the aircraft is on.
- */
-State queryRoute(const Candidate& c, Route* out, int* http_code) {
+/** Ask adsbdb for one callsign; fills the entry's airports on kFound. */
+State queryRoute(const Candidate& c, Entry* e, int* http_code) {
   char url[sizeof(kApiBase) + sizeof(c.callsign)];
   snprintf(url, sizeof(url), "%s%s", kApiBase, c.callsign);
 
@@ -179,33 +196,49 @@ State queryRoute(const Candidate& c, Route* out, int* http_code) {
   }
 
   JsonObjectConst route = doc["response"]["flightroute"];
-  JsonObjectConst origin = route["origin"];
-  JsonObjectConst dest = route["destination"];
-  JsonObjectConst mid = route["midpoint"];
-  if (origin.isNull() || dest.isNull()) {
+  Airport origin;
+  Airport mid;
+  Airport dest;
+  if (!readAirport(route["origin"], &origin) ||
+      !readAirport(route["destination"], &dest)) {
     return State::kUnknown;
   }
-
-  JsonObjectConst from = origin;
-  JsonObjectConst to = dest;
-  if (!mid.isNull()) {
-    if (legPlausible(c, origin, mid)) {
-      to = mid;
-    } else if (legPlausible(c, mid, dest)) {
-      from = mid;
-    } else {
-      return State::kImplausible;
-    }
-  } else if (!legPlausible(c, origin, dest)) {
-    return State::kImplausible;
+  e->airport_count = 0;
+  e->airports[e->airport_count++] = origin;
+  if (readAirport(route["midpoint"], &mid)) {
+    e->airports[e->airport_count++] = mid;
   }
-
-  copyAirportCode(from, out->from);
-  copyAirportCode(to, out->to);
-  if (out->from[0] == '\0' || out->to[0] == '\0') {
-    return State::kUnknown;
-  }
+  e->airports[e->airport_count++] = dest;
   return State::kFound;
+}
+
+/** Leg a->b fits the aircraft: on the way between them, and not flying
+ *  away from b. Checks needing coordinates the database lacks are skipped. */
+bool legFits(const Fix& f, const Airport& a, const Airport& b) {
+  if (a.has_pos && b.has_pos &&
+      !isPlausible(f.lat, f.lon, a.lat, a.lon, b.lat, b.lon)) {
+    return false;
+  }
+  return !b.has_pos ||
+         headingConsistent(f.lat, f.lon, f.track_deg, f.gs_knots, b.lat, b.lon);
+}
+
+/** Pick the leg (if any) that fits the aircraft right now. */
+void evaluate(Entry* e, const Fix& f) {
+  e->shown_leg = -1;
+  if (e->state != State::kFound) {
+    return;
+  }
+  for (int leg = 0; leg + 1 < e->airport_count; ++leg) {
+    if (legFits(f, e->airports[leg], e->airports[leg + 1])) {
+      e->shown_leg = static_cast<int8_t>(leg);
+      return;
+    }
+  }
+}
+
+Fix fixOf(const adsb::Aircraft& p) {
+  return Fix{p.lat, p.lon, p.track_deg, p.gs_knots};
 }
 
 void insertCandidate(Candidate* list, size_t* count, size_t cap,
@@ -238,8 +271,6 @@ const char* stateName(State s) {
       return "found";
     case State::kUnknown:
       return "unknown";
-    case State::kImplausible:
-      return "implausible here";
     case State::kError:
       return "error";
     default:
@@ -269,7 +300,40 @@ bool isRoutableCallsign(const char* cs) {
       return false;
     }
   }
+  for (const char* op : kOnDemandOperators) {
+    if (strncmp(cs, op, 3) == 0) {
+      return false;
+    }
+  }
   return true;
+}
+
+float bearingDeg(float lat1, float lon1, float lat2, float lon2) {
+  constexpr float kDegToRad = 0.01745329252f;
+  const float p1 = lat1 * kDegToRad;
+  const float p2 = lat2 * kDegToRad;
+  const float dl = (lon2 - lon1) * kDegToRad;
+  const float y = sinf(dl) * cosf(p2);
+  const float x = cosf(p1) * sinf(p2) - sinf(p1) * cosf(p2) * cosf(dl);
+  float b = atan2f(y, x) / kDegToRad;
+  if (b < 0.0f) {
+    b += 360.0f;
+  }
+  return b;
+}
+
+bool headingConsistent(float lat, float lon, float track_deg, float gs_knots,
+                       float dest_lat, float dest_lon) {
+  if (gs_knots < kHeadingCheckMinKnots ||
+      distanceKm(lat, lon, dest_lat, dest_lon) < kHeadingCheckMinKm) {
+    return true;
+  }
+  float diff = fabsf(track_deg - bearingDeg(lat, lon, dest_lat, dest_lon));
+  diff = fmodf(diff, 360.0f);
+  if (diff > 180.0f) {
+    diff = 360.0f - diff;
+  }
+  return diff <= kHeadingToleranceDeg;
 }
 
 float distanceKm(float lat1, float lon1, float lat2, float lon2) {
@@ -321,6 +385,7 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
       Entry* e = findEntry(p.callsign);
       if (e != nullptr) {
         e->last_seen_ms = now;
+        evaluate(e, fixOf(p));  // re-check against where it is now
       }
       if (!needsLookup(e, now)) {
         continue;
@@ -328,8 +393,7 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
       Candidate c;
       strncpy(c.callsign, p.callsign, sizeof(c.callsign));
       c.callsign[sizeof(c.callsign) - 1] = '\0';
-      c.lat = p.lat;
-      c.lon = p.lon;
+      c.fix = fixOf(p);
       c.dist_km = distanceKm(static_cast<float>(center_lat),
                              static_cast<float>(center_lon), p.lat, p.lon);
       insertCandidate(cands, &n_cands, max_lookups, c);
@@ -340,9 +404,10 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
     if (msSince(millis(), deadline_ms) >= 0) {
       break;
     }
-    Route route{};
+    // Fill a scratch entry outside the lock (the request takes a while).
+    Entry result{};
     int code = 0;
-    const State state = queryRoute(cands[i], &route, &code);
+    const State state = queryRoute(cands[i], &result, &code);
 
     const Lock lock;
     Entry* e = findEntry(cands[i].callsign);
@@ -352,12 +417,20 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
       e->callsign[sizeof(e->callsign) - 1] = '\0';
     }
     e->state = state;
-    e->route = route;
+    e->airport_count = state == State::kFound ? result.airport_count : 0;
+    for (int k = 0; k < e->airport_count; ++k) {
+      e->airports[k] = result.airports[k];
+    }
     e->looked_up_ms = millis();
     e->last_seen_ms = e->looked_up_ms;
+    evaluate(e, cands[i].fix);
 
     if (state == State::kFound) {
-      Serial.printf("route: %s %s-%s\n", e->callsign, route.from, route.to);
+      Serial.printf("route: %s %s-%s%s%s, %s\n", e->callsign, e->airports[0].code,
+                    e->airport_count == 3 ? e->airports[1].code : "",
+                    e->airport_count == 3 ? "-" : "",
+                    e->airports[e->airport_count - 1].code,
+                    e->shown_leg >= 0 ? "fits" : "doesn't fit here, hidden");
     } else {
       Serial.printf("route: %s %s (%d)\n", e->callsign, stateName(state), code);
     }
@@ -382,10 +455,11 @@ bool find(const char* callsign, Route* out) {
   }
   const Lock lock;
   const Entry* e = findEntry(callsign);
-  if (e == nullptr || e->state != State::kFound) {
+  if (e == nullptr || e->state != State::kFound || e->shown_leg < 0) {
     return false;
   }
-  *out = e->route;
+  memcpy(out->from, e->airports[e->shown_leg].code, sizeof(out->from));
+  memcpy(out->to, e->airports[e->shown_leg + 1].code, sizeof(out->to));
   return true;
 }
 

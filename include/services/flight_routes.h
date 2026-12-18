@@ -10,9 +10,10 @@
  *
  * Lookups run on the ADS-B fetch task in the gap between fetches, a few per
  * cycle, nearest aircraft first. Results (including "unknown") are cached per
- * callsign so each flight is asked about once. A route is only reported when
- * the aircraft's position is plausibly between the two airports, which drops
- * the stale entries every crowd-sourced route database has.
+ * callsign so each flight is asked about once. After every fetch each cached
+ * route is checked against the aircraft's position and direction of travel,
+ * and only shown while both fit -- crowd-sourced route databases go stale as
+ * airlines renumber flights, and this hides the answers that obviously are.
  */
 namespace services::routes {
 
@@ -34,11 +35,31 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
                    double center_lat, double center_lon, size_t max_lookups,
                    unsigned long deadline_ms);
 
-/** Any thread: the cached route for `callsign`, if a plausible one is known. */
+/**
+ * Any thread: the cached route for `callsign`, if it is consistent with where
+ * the aircraft was and which way it was flying at the last fetch.
+ */
 bool find(const char* callsign, Route* out);
 
-/** Three letters then a digit (JBU1234, DAL5): the shape route databases key on. */
+/**
+ * Three letters then a digit (JBU1234, DAL5): the shape route databases key
+ * on. False for on-demand charter and fractional operators (NetJets, Flexjet,
+ * PlaneSense/Cobalt Air, ...), whose flight numbers don't stand for a fixed
+ * route, so any database answer for them is a guess.
+ */
 bool isRoutableCallsign(const char* callsign);
+
+/**
+ * True unless the aircraft is clearly flying away from `dest`: checked only
+ * when it is moving (80 kt or more) and the destination is over 80 km away,
+ * so departures turning out and arrivals being vectored aren't penalized.
+ * Allows 100 degrees between the track and the bearing to the destination.
+ */
+bool headingConsistent(float lat, float lon, float track_deg, float gs_knots,
+                       float dest_lat, float dest_lon);
+
+/** Initial great-circle bearing from point 1 to point 2, 0-360 degrees. */
+float bearingDeg(float lat1, float lon1, float lat2, float lon2);
 
 /**
  * True when an aircraft at (lat, lon) is roughly on the way between origin and

@@ -11,6 +11,8 @@
 #include <cstring>
 
 #include "config.h"
+#include "data/aircraft_types.h"
+#include "data/airlines.h"
 #include "hardware/display.h"
 #include "hardware/display_font.h"
 #include "services/adsb_client.h"
@@ -693,6 +695,43 @@ bool lookupRoute(const services::adsb::Aircraft& plane,
          services::routes::find(plane.callsign, route);
 }
 
+/** Tag type line: "737 MAX 9" for common types, else the ICAO designator. */
+const char* typeTagName(const services::adsb::Aircraft& plane) {
+  const auto* t = data::aircraft_types::find(plane.type);
+  return (t != nullptr && t->short_name[0] != '\0') ? t->short_name : plane.type;
+}
+
+/** What the ADS-B emitter category says, for aircraft with no known type. */
+const char* categoryDescription(uint8_t category) {
+  switch (category) {
+    case 0x11: return "Light aircraft";
+    case 0x12: return "Small aircraft";
+    case 0x13:
+    case 0x14: return "Large aircraft";
+    case 0x15: return "Heavy aircraft";
+    case 0x16: return "Fast jet";
+    case 0x17: return "Helicopter";
+    case 0x21: return "Glider";
+    case 0x22: return "Balloon";
+    case 0x24: return "Ultralight";
+    case 0x26: return "Drone";
+    default: return nullptr;
+  }
+}
+
+/** Flight card aircraft line: "Boeing 737 MAX 9", else the designator,
+ *  else the category ("Light aircraft"). */
+const char* typeCardName(const services::adsb::Aircraft& plane) {
+  const auto* t = data::aircraft_types::find(plane.type);
+  if (t != nullptr) {
+    return t->name;
+  }
+  if (plane.type[0] != '\0') {
+    return plane.type;
+  }
+  return categoryDescription(plane.category);
+}
+
 // ---------------------------------------------------------------------------
 // Aircraft tags
 // ---------------------------------------------------------------------------
@@ -745,7 +784,7 @@ void buildTagLines(const services::adsb::Aircraft& plane, bool flash_on,
     return;
   }
   if (detail == TagDetail::kFull) {
-    addTagLine(t, plane.type, radar::kColorTagType);
+    addTagLine(t, typeTagName(plane), radar::kColorTagType);
   }
   if (plane.alt[0] != '\0') {
     t->arrow_dir = climbDirection(plane);
@@ -1075,7 +1114,7 @@ struct FlightCard {
   bool visible = false;
   TagBox box;
   int line_h = 0;
-  CardLine lines[4];
+  CardLine lines[5];
   uint8_t count = 0;
   bool emergency = false;
   // Text the segments point at.
@@ -1152,8 +1191,17 @@ void layoutFlightCard(const services::adsb::Aircraft& plane, float dist_km,
   }
 
   CardLine& id = c.lines[c.count++];
+  const data::airlines::Airline* airline =
+      data::airlines::findByCallsign(c.plane.callsign);
   id.text(c.plane.callsign, callsignColor(plane), space * 2);
-  id.text(c.plane.type, radar::kColorTagType, 0);
+  if (airline != nullptr) {
+    id.text(airline->name, radar::kColorCardBorder, 0);
+  }
+
+  const char* type_name = typeCardName(c.plane);
+  if (type_name != nullptr && type_name[0] != '\0') {
+    c.lines[c.count++].text(type_name, radar::kColorTagType, 0);
+  }
 
   services::routes::Route route;
   if (lookupRoute(plane, &route)) {
