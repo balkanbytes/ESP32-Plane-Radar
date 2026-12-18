@@ -15,7 +15,8 @@ MatixYo designed the hardware and case and wrote the original firmware. Here’s
 - A flight card for the closest plane inside the first ring. It shows the airline, aircraft, altitude, distance and route when available. That `B39M` is a Boeing 737 MAX 9.
 - A minute of flight history so you can see a turn onto final, plus climb and descent arrows.
 - Different symbols for light aircraft, heavies and helicopters. Aircraft are color coded by altitude. Military callsigns show up in pink and emergencies flash red and white.
-- Hanscom’s runways, less overlap between labels and a setup page where you can paste coordinates from Maps and turn individual features on or off.
+- Smaller airfields on the map. The original only draws major airports like Logan. Mine adds Hanscom Field (KBED) with its runways, and you can add your own field with a rebuild (see the [firmware notes](TECHNICAL.md#range-and-display)).
+- Less overlap between labels and a setup page where you can paste coordinates from Maps and turn individual features on or off.
 
 I also changed how the board tracks aircraft between updates, handles a busy sky and recovers when the feed drops. [Firmware notes and source build](TECHNICAL.md)
 
@@ -70,7 +71,7 @@ If the board never appears, try a different data cable and USB port. If it still
 1.  **Copy your coordinates first**, while your phone still has internet. In Google Maps, press and hold your spot to drop a pin, then copy the latitude and longitude. Apple Maps coordinates work too.
 2.  Join **PlaneRadar-Setup** in your phone’s Wi-Fi settings. Stay connected even if the phone says there’s no internet. If the setup page doesn’t open, go to http://192.168.4.1.
 3.  Tap **Configure WiFi**, select your 2.4 GHz network and enter its password.
-4.  Replace the numbers in **Home location (lat, lon)** with the pair you copied. Around Boston they’ll look something like `42.36, -71.06`. Keep the minus sign. The board sends this location to adsb.fi, so a nearby intersection is fine.
+4.  Replace the numbers in **Home location (lat, lon)** with the pair you copied. Around Boston they’ll look something like `42.50, -71.20`. Keep the minus sign. The board sends this location to adsb.fi, so a nearby intersection is fine.
 5.  Start with **10 km / 6 mi**. For miles, check **Display distances in miles**. Tap **Save**.
 
 Look for a white dot at the center of the radar. That’s the location you entered.
