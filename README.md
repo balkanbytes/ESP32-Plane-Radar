@@ -1,6 +1,6 @@
 # Plane Radar
 
-A small desk radar that shows the planes flying around your house. An ESP32-C3 pulls live ADS-B positions from adsb.fi every 5 seconds and draws them on a 1.28" round screen.
+A small desk radar that shows the planes flying around your house. A tiny ESP32-C3 board gets live plane positions from adsb.fi over your Wi-Fi every 5 seconds and shows them on a 1.28" round screen.
 
 This is my fork of [ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar) by MatixYo. The hardware design, the case and the original firmware are theirs, so give that repo a star too. I added flight routes, a flight card for nearby planes, trails and a few other things, listed further down.
 
@@ -10,14 +10,14 @@ The screens above are drawn by the firmware's own display code, with made-up tra
 
 ## Flashing
 
-Download `plane-radar-c3-full.bin` from the [latest release](https://github.com/balkanbytes/ESP32-Plane-Radar/releases/latest). You flash it from Chrome or Edge, so there's nothing to install.
+Download [plane-radar-c3-full.bin](https://github.com/balkanbytes/ESP32-Plane-Radar/raw/main/firmware/plane-radar-c3-full.bin) from the `firmware` folder. You flash it from Chrome or Edge, so there's nothing to install.
 
 1. Plug the C3 into your computer. Some USB-C cables only charge, so use one that does data.
 2. Open https://espressif.github.io/esptool-js/ and click Connect. Pick "USB JTAG/serial debug unit" (on Windows it may say "USB Serial Device (COMx)"). If nothing shows up, hold BOOT, tap RESET, let go of BOOT and try again.
 3. Set Flash Address to 0x0, choose the file and click Program. It takes about a minute.
 4. Press RESET, or unplug it and plug it back in.
 
-To update a board that already runs this firmware, flash `plane-radar-c3-update.bin` at 0x10000 instead. That keeps your Wi-Fi and settings.
+To update a board that already runs this firmware, flash [plane-radar-c3-update.bin](https://github.com/balkanbytes/ESP32-Plane-Radar/raw/main/firmware/plane-radar-c3-update.bin) at 0x10000 instead. That keeps your Wi-Fi and settings.
 
 ## Setup
 
@@ -32,9 +32,9 @@ You can change things later at http://plane-radar.local from a phone or computer
 
 Each arrow is a plane. Red means under 5,000 ft (the ones you can actually see and hear), green is 5,000 to 18,000 ft and white is above that. Light planes are drawn smaller and heavies bigger, and helicopters get an X. The magenta line points where the plane is going and gets longer the faster it flies. The fading line behind it is the last minute of its track. Dots on the edge are planes just outside the range.
 
-When a plane gets inside the first ring, a card shows the flight, airline, aircraft, route, altitude and distance. A plane squawking 7500, 7600 or 7700 flashes red and white and takes over the card.
+When a plane gets inside the first ring, a card shows the flight, airline, aircraft, route, altitude and distance. A plane declaring an emergency flashes red and white and takes over the card.
 
-Routes come from adsbdb.com, which is free but often out of date, so the radar only shows a route when it fits where the plane is and where it's heading. Plenty of flights won't have one. Charter and fractional jets like NetJets and Flexjet never get one, because their flight numbers don't stand for a fixed route.
+Routes come from a free database that's often out of date, so the radar only shows one when it matches where the plane is actually going. Plenty of flights won't have one, and private charter jets (NetJets, Flexjet and similar) never do.
 
 "No ADS-B data" means the board can't get data from adsb.fi, and the reason is shown underneath. If data was coming in and then stops for 3 minutes, the board restarts itself.
 
@@ -58,20 +58,20 @@ Some displays have an eighth pin, BL or BLK, for the backlight. Tie it to 3V3. T
 
 Compared to the original:
 
-- Origin and destination for airline flights, from adsbdb.com. Each route is checked against the plane's position and heading, so a stale database entry stays hidden.
-- A flight card for the closest plane, with the airline and the full aircraft name (Boeing 737 MAX 9 instead of B39M)
-- Readable type names in the tags (737 MAX 9, Cessna 172, H135)
-- Trails, climb and descent arrows, and symbols sized by aircraft category
-- Emergency squawks flash and take over the card. Military aircraft get a pink callsign.
-- Altitude colors
-- Tags move out of each other's way instead of piling up, and airport labels stay clear of runways and approach paths
-- Hanscom Field (KBED) in the airport list
-- On the setup page you can paste coordinates straight from Google or Apple Maps, pick the range from a list, and switch trails, the card and route lookups on or off
-- Two fixes to how planes move between updates: east-west movement was too slow away from the equator (26% slow around Boston), and a plane that dropped off the feed kept coasting forever
-- The ADS-B data is read one plane at a time, so a busy sky uses no more memory than a quiet one
-- If data stops, the screen says so and why, and the board restarts itself if it stays stuck
-- Builds on Arduino-ESP32 3.3 (pioarduino) instead of 2.0
-- A port to the Elecrow CrowPanel 2.1" (480x480). It builds, but I haven't tried it on real hardware.
+- Shows where airline flights are coming from and going to, when the free route database has it right
+- A card for the closest plane with the airline, aircraft (Boeing 737 MAX 9 instead of B39M), route, altitude and distance
+- Plain aircraft names next to each plane (737 MAX 9, Cessna 172, H135)
+- Trails, climb and descent arrows, and different symbol sizes for small planes, big jets and helicopters
+- Emergencies flash on screen, and military planes get a pink callsign
+- Planes colored by altitude
+- Labels don't pile on top of each other, and airport labels stay off the runways
+- Hanscom Field (KBED) on the map
+- Easier setup: paste your location straight from Google or Apple Maps, pick the range from a list, turn features on or off
+- More accurate movement between updates
+- More reliable: a busy sky doesn't run it low on memory, it tells you when the data stops and why, and it restarts itself if it gets stuck
+- Also builds for the Elecrow CrowPanel 2.1" (480x480), but I haven't tried that on real hardware
+
+The technical details, like how routes are checked and how to build from source, are further down.
 
 ## Controls (BOOT, GPIO 9, active LOW)
 
