@@ -4,16 +4,16 @@ A small desk radar that shows the planes flying around your house. A tiny ESP32-
 
 This is my fork of [ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar) by MatixYo. The hardware design, the case and the original firmware are theirs, so give that repo a star too. I added flight routes, a flight card for nearby planes, trails and a few other things, listed further down.
 
-![Three screens: normal traffic, the flight card for a nearby plane, and an emergency](docs/c3-screens.png)
+![Three screens: normal traffic, the card for a nearby plane, and an emergency](docs/c3-screens.png)
 
-The screens above are drawn by the firmware's own display code, with made-up traffic.
+The screens above are drawn by the firmware's own display code with made-up traffic.
 
 ## What you need
 
 - [ESP32-C3 Super Mini](https://www.amazon.com/Teyleten-Robot-Development-Supermini-Bluetooth/dp/B0D47G24W3) (3-pack on Amazon)
 - [1.28" round display](https://www.amazon.com/Teyleten-Robot-Display-Interface-240x240/dp/B0B7TFRNN1) (3-pack on Amazon). If you get a different one, it has to be the 7-pin GC9A01 kind.
 - A 3D printed case: the original [on MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) or the [radar station remix](https://makerworld.com/en/models/2898321)
-- 7 short wires and a soldering iron
+- 7 short wires and a soldering iron. A pigtail from an old 6S balance lead works great, since it has exactly 7 wires.
 - A USB-C cable and a phone charger to power it
 
 The two 3-packs make three radars, so you can split them with friends.
@@ -33,6 +33,10 @@ Solder the display to the board like this:
 | SCL | 4 |
 
 The numbers are what's printed next to the pins on the board. If your display has an eighth pin labeled BL or BLK, connect it to 3.3 too.
+
+<img src="docs/photos/wiring-top.jpg" width="400" alt="ESP32-C3 with a 7-wire pigtail soldered on, next to the round display"> <img src="docs/photos/wiring-side.jpg" width="400" alt="The pigtail plugged onto the display's pins">
+
+On mine, the wires are soldered to the board and the other end is a balance lead plug that fits right onto the display's pins, so the display unplugs.
 
 ## Putting the firmware on it
 
