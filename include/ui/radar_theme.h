@@ -39,7 +39,7 @@ constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
 constexpr int kRunwayLabelHeightPx = 20;
 constexpr int kRunwayLabelGapPx = 6;
 /** How far an airport label keeps from extended runway centerlines (px). */
-constexpr int kRunwayLabelApproachClearPx = 15;
+constexpr int kRunwayLabelApproachClearPx = 12;
 constexpr int kAircraftLabelGapPx = 3;
 constexpr int kAircraftInsideRingInsetPx =
     kAircraftNoseLenPx + kAircraftTailHalfPx + 2;
@@ -112,8 +112,8 @@ constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
 constexpr int kRunwayLabelHeightPx = 11;
 constexpr int kRunwayLabelGapPx = 3;
 /** How far an airport label keeps from extended runway centerlines (px):
- *  8 px is ~1 km at the 6 mi range. */
-constexpr int kRunwayLabelApproachClearPx = 8;
+ *  6 px is ~750 m at the 6 mi range, tucking KBED's label under its runways. */
+constexpr int kRunwayLabelApproachClearPx = 6;
 /** Gap from triangle edge to tag block (px). */
 constexpr int kAircraftLabelGapPx = 1;
 /** Keep symbol centroid inside outer ring by at least this inset (px). */
