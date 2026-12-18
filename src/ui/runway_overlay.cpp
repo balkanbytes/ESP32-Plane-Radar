@@ -308,9 +308,9 @@ LabelBox boxCenteredAt(float x, float y, int w, int h) {
  * Where an airport's label goes: tried in 24 directions around the airport,
  * each as close in as it can sit without touching a runway. The winner is on
  * screen and clear of other airport labels, then as far as possible (up to
- * one label height) from every runway's extended centerline -- the approach
- * and departure paths -- then closest to the airport, then facing away from
- * the radar center.
+ * kRunwayLabelApproachClearPx) from every runway's extended centerline -- the
+ * approach and departure paths -- then closest to the airport, then facing
+ * away from the radar center.
  */
 LabelBox placeAirportLabel(const AirportRunways& ap, int w, int h) {
   int min_x = ap.seg[0].x0, max_x = min_x, min_y = ap.seg[0].y0, max_y = min_y;
@@ -342,7 +342,7 @@ LabelBox placeAirportLabel(const AirportRunways& ap, int w, int h) {
   }
 
   const float gap_sq = static_cast<float>(radar::kRunwayLabelGapPx * radar::kRunwayLabelGapPx);
-  const float want = static_cast<float>(radar::kRunwayLabelHeightPx);
+  const float want = static_cast<float>(radar::kRunwayLabelApproachClearPx);
   const int max_d = radar::kSize / 4;
 
   // First pass: only spots on screen and clear of other airport labels. If
@@ -363,7 +363,7 @@ LabelBox placeAirportLabel(const AirportRunways& ap, int w, int h) {
       LabelBox box{};
       int d = 0;
       float clear = -1.0f;
-      for (int step = 0; step <= max_d; step += 2) {
+      for (int step = 0; step <= max_d; ++step) {
         const LabelBox cand = boxCenteredAt(cx + ux * step, cy + uy * step, w, h);
         if (require_ok && (!labelBoxInsideDisc(cand) || overlapsPlacedLabel(cand))) {
           continue;

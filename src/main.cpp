@@ -150,9 +150,10 @@ void setup() {
 
   // Start the background ADS-B fetch (pinned to core 0, away from the render
   // loop on core 1). It checks Wi-Fi state each cycle.
-  // 9 KB: the parse buffer is static now; TLS handshakes peaked at ~4.5 KB of
-  // stack (16 KB left half of it unused, and that 16 KB came out of the heap).
-  xTaskCreatePinnedToCore(adsbFetchTask, "adsb", 9216, nullptr, 1, nullptr, 0);
+  // 12 KB (was 16 KB, which comes out of the heap): the field log measured a
+  // peak of 8.6 KB, 4.3 KB of it the parse buffer that is now static. That
+  // leaves ~7 KB of margin; a stack overflow would reboot the board.
+  xTaskCreatePinnedToCore(adsbFetchTask, "adsb", 12288, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
