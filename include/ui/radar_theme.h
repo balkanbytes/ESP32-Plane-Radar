@@ -35,7 +35,8 @@ constexpr float kAircraftTrackLineHalfWidth = 1.5f;
 
 constexpr float kRunwayLineWidthPx = 3.0f;
 constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
-constexpr int kRunwayLabelHeightPx = kCardinalLabelHeightPx;
+/** Airport ICAO labels: smaller than the N/S/E/W letters. */
+constexpr int kRunwayLabelHeightPx = 20;
 constexpr int kRunwayLabelGapPx = 6;
 constexpr int kAircraftLabelGapPx = 3;
 constexpr int kAircraftInsideRingInsetPx =
@@ -105,7 +106,8 @@ constexpr float kAircraftTrackLineHalfWidth = 1.0f;
 
 constexpr float kRunwayLineWidthPx = 2.0f;
 constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
-constexpr int kRunwayLabelHeightPx = kCardinalLabelHeightPx;
+/** Airport ICAO labels: smaller than the N/S/E/W letters. */
+constexpr int kRunwayLabelHeightPx = 11;
 constexpr int kRunwayLabelGapPx = 3;
 /** Gap from triangle edge to tag block (px). */
 constexpr int kAircraftLabelGapPx = 1;
