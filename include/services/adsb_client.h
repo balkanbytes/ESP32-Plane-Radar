@@ -92,4 +92,10 @@ void setPollFn(PollFn fn);
 /** Fetch aircraft within fetch_radius_km of center_lat/lon from adsb.fi. */
 bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km);
 
+/** Result of the most recent fetch: HTTP status, or a negative
+ *  HTTPClient / services::http error. 0 before the first attempt. */
+int lastFetchStatus();
+/** Free heap (bytes) when the most recent fetch finished. */
+unsigned lastFetchFreeHeap();
+
 }  // namespace services::adsb

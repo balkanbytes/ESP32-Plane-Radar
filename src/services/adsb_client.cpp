@@ -24,6 +24,8 @@ Aircraft s_aircraft[kMaxAircraft];
 size_t s_aircraft_count = 0;
 unsigned long s_last_update_ms = 0;
 SemaphoreHandle_t s_mutex = nullptr;
+volatile int s_last_status = 0;
+volatile unsigned s_last_free_heap = 0;
 
 /** Publish parsed aircraft to the shared buffer atomically. */
 void publish(const Aircraft* src, size_t count) {
@@ -259,6 +261,10 @@ const Aircraft* aircraftList() { return s_aircraft; }
 
 unsigned long lastUpdateMs() { return s_last_update_ms; }
 
+int lastFetchStatus() { return s_last_status; }
+
+unsigned lastFetchFreeHeap() { return s_last_free_heap; }
+
 size_t snapshotAircraft(Aircraft* out, size_t max_out,
                         unsigned long* out_last_update_ms) {
   if (s_mutex != nullptr) {
@@ -301,8 +307,11 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
 
   JsonDocument doc;
   const int code = services::http::getJson(url.c_str(), filter, doc);
+  s_last_status = code;
+  s_last_free_heap = ESP.getFreeHeap();
   if (code != HTTP_CODE_OK) {
-    Serial.printf("adsb: fetch failed (%d)\n", code);
+    Serial.printf("adsb: fetch failed (%d), free heap %u, largest block %u\n", code,
+                  s_last_free_heap, static_cast<unsigned>(ESP.getMaxAllocHeap()));
     return false;
   }
 

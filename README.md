@@ -102,7 +102,8 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 - Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
 - Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
 - The serial log prints the aircraft count, free heap and the fetch task's spare stack after each fetch
-- Between fetches aircraft are dead-reckoned along their track (east-west scaled by cos(latitude), like the map projection), for at most 30 s past their last fix. If no fetch has succeeded for 60 s, aircraft are cleared and the radar shows **No ADS-B data** until data returns
+- Between fetches aircraft are dead-reckoned along their track (east-west scaled by cos(latitude), like the map projection), for at most 30 s past their last fix. If no fetch has succeeded for 60 s, aircraft are cleared and the radar shows **No ADS-B data** with the reason for the last failure (HTTP status, can't connect, timed out) and the free memory at the time, until data returns
+- Self-recovery: if fetches have worked since boot and then fail for 3 minutes with Wi-Fi up, the board restarts (`kFetchFailRestartMs`); settings are kept. It doesn't restart if no fetch has worked since boot, so an adsb.fi outage can't cause a reboot loop. TLS handshakes time out after 8 s (the core's default is 120 s)
 
 ### Routes
 

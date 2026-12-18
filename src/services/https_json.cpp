@@ -12,6 +12,9 @@ namespace {
 
 constexpr int kConnectTimeoutMs = 5000;  // TLS handshake needs room
 constexpr unsigned long kRequestTimeoutMs = 6000;
+/** The core's default TLS handshake timeout is 120 s: one stalled server
+ *  would hold up the fetch task (and so the radar) for two minutes. */
+constexpr unsigned long kHandshakeTimeoutS = 8;
 
 PollFn s_poll_fn = nullptr;
 
@@ -110,6 +113,7 @@ int getJson(const char* url, const JsonDocument& filter, JsonDocument& doc) {
 
   WiFiClientSecure client;
   client.setInsecure();
+  client.setHandshakeTimeout(kHandshakeTimeoutS);
 
   HTTPClient http;
   if (!http.begin(client, url)) {

@@ -1314,13 +1314,35 @@ void drawFlightCard() {
 // Frame
 // ---------------------------------------------------------------------------
 
-/** Shown below the center while the ADS-B data is too old to draw. */
+/** Shown below the center while the ADS-B data is too old to draw, with
+ *  why the last fetch failed and the free memory at the time. */
 void drawNoDataNotice() {
+  const int status = services::adsb::lastFetchStatus();
+  char why[24];
+  if (status > 0) {
+    snprintf(why, sizeof(why), "adsb.fi HTTP %d", status);
+  } else if (status == -1) {
+    snprintf(why, sizeof(why), "Can't connect");
+  } else if (status == -11) {
+    snprintf(why, sizeof(why), "Timed out");
+  } else if (status == -1000) {
+    snprintf(why, sizeof(why), "Bad response");
+  } else {
+    snprintf(why, sizeof(why), "Error %d", status);
+  }
+  char mem[24];
+  snprintf(mem, sizeof(mem), "%u KB free",
+           services::adsb::lastFetchFreeHeap() / 1024);
+
   applyTagStyle();
+  const int line_h = s_draw->fontHeight();
+  const int y = radar::kCenterY - radar::kGridOuterRadius / 2;
   s_draw->setTextDatum(textdatum_t::middle_center);
+  s_draw->setTextColor(radar::kColorLabel, radar::kColorBackground);
+  s_draw->drawString("No ADS-B data", radar::kCenterX, y - line_h);
   s_draw->setTextColor(radar::kColorCardBorder, radar::kColorBackground);
-  s_draw->drawString("No ADS-B data", radar::kCenterX,
-                     radar::kCenterY + radar::kGridOuterRadius / 2);
+  s_draw->drawString(why, radar::kCenterX, y);
+  s_draw->drawString(mem, radar::kCenterX, y + line_h);
   s_draw->setTextDatum(textdatum_t::top_left);
 }
 

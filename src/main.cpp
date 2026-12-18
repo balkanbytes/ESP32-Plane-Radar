@@ -80,13 +80,32 @@ void handleBootButton() {
 //
 // Route lookups (adsbdb.com) use the wait between fetches: a few per cycle,
 // none started late in the wait, so the adsb.fi cadence stays the same.
+//
+// Self-recovery: if fetches have worked since boot and then fail for
+// kFetchFailRestartMs with Wi-Fi up, restart. Long-running TLS on the C3 can
+// end with no heap block big enough for a new session, and only a restart
+// clears that. Never restarts if no fetch has worked since boot (service down
+// or blocked), so an outage can't turn into a reboot loop.
 void adsbFetchTask(void*) {
+  unsigned long last_ok_ms = 0;
+  bool ever_ok = false;
   for (;;) {
     bool fetched = false;
     if (WiFi.status() == WL_CONNECTED) {
       fetched = services::adsb::fetchUpdate(services::location::lat(),
                                             services::location::lon(),
                                             ui::radar::fetchRadiusKm());
+      if (fetched) {
+        last_ok_ms = millis();
+        ever_ok = true;
+      } else if (ever_ok && millis() - last_ok_ms > config::kFetchFailRestartMs) {
+        Serial.printf("adsb: no data for %lu s, restarting\n",
+                      config::kFetchFailRestartMs / 1000);
+        delay(200);
+        ESP.restart();
+      }
+    } else {
+      last_ok_ms = millis();  // Wi-Fi outages are handled by the reconnect logic
     }
     const unsigned long wait_start = millis();
 

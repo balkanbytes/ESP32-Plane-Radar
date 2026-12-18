@@ -137,6 +137,9 @@ constexpr double kDefaultRadarLon = 4.9041;
 /** Poll adsb.fi (API public limit: 1 req/s). */
 constexpr unsigned long kAdsbFetchIntervalMs = 5000;
 
+/** Restart if fetches that had worked fail for this long with Wi-Fi up. */
+constexpr unsigned long kFetchFailRestartMs = 3UL * 60UL * 1000UL;
+
 /** Route lookups (adsbdb.com) per fetch cycle, nearest aircraft first. */
 constexpr size_t kRouteLookupsPerCycle = 3;
 /** No lookup starts later than this into the wait between fetches (ms). */
