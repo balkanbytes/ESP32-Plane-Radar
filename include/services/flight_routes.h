@@ -58,6 +58,17 @@ bool isRoutableCallsign(const char* callsign);
 bool headingConsistent(float lat, float lon, float track_deg, float gs_knots,
                        float dest_lat, float dest_lon);
 
+/**
+ * True when the aircraft is flying back toward the route's origin -- a route
+ * stored the wrong way round (adsbdb had Cape Air 2112 as Lebanon -> Boston
+ * while it was climbing out of Boston toward Lebanon). Checked only when it is
+ * moving (80 kt+), more than 30 km from the destination (arrivals are vectored
+ * near it) and more than 80 km from the origin; "toward" is within 80 degrees.
+ */
+bool headedBackToOrigin(float lat, float lon, float track_deg, float gs_knots,
+                        float origin_lat, float origin_lon, float dest_lat,
+                        float dest_lon);
+
 /** Initial great-circle bearing from point 1 to point 2, 0-360 degrees. */
 float bearingDeg(float lat1, float lon1, float lat2, float lon2);
 

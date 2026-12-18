@@ -37,6 +37,12 @@ constexpr float kPlausibleSlackKm = 100.0f;
 constexpr float kHeadingCheckMinKnots = 80.0f;
 constexpr float kHeadingCheckMinKm = 80.0f;
 constexpr float kHeadingToleranceDeg = 100.0f;
+/** Origin check: only beyond this distance from the destination (arrivals get
+ *  vectored around near it) and with the origin this far away. */
+constexpr float kOriginCheckMinFromDestKm = 30.0f;
+constexpr float kOriginCheckMinKm = 80.0f;
+/** Flying within this angle of the bearing back to the origin = backwards. */
+constexpr float kTowardOriginDeg = 80.0f;
 
 /** On-demand charter and fractional operators: their flight numbers don't
  *  stand for fixed routes. NetJets (US, Europe), Flexjet, XO, Jet Linx,
@@ -237,15 +243,21 @@ State queryRoute(const Candidate& c, Entry* e, int* http_code) {
   return State::kFound;
 }
 
-/** Leg a->b fits the aircraft: on the way between them, and not flying
- *  away from b. Checks needing coordinates the database lacks are skipped. */
+/** Leg a->b fits the aircraft: on the way between them, not flying away
+ *  from b, and not flying back to a. Checks needing coordinates the database
+ *  lacks are skipped. */
 bool legFits(const Fix& f, const Airport& a, const Airport& b) {
   if (a.hasPos() && b.hasPos() &&
       !isPlausible(f.lat, f.lon, a.lat(), a.lon(), b.lat(), b.lon())) {
     return false;
   }
-  return !b.hasPos() || headingConsistent(f.lat, f.lon, f.track_deg, f.gs_knots,
-                                          b.lat(), b.lon());
+  if (b.hasPos() && !headingConsistent(f.lat, f.lon, f.track_deg, f.gs_knots,
+                                       b.lat(), b.lon())) {
+    return false;
+  }
+  return !(a.hasPos() && b.hasPos()) ||
+         !headedBackToOrigin(f.lat, f.lon, f.track_deg, f.gs_knots, a.lat(),
+                             a.lon(), b.lat(), b.lon());
 }
 
 /** Pick the leg (if any) that fits the aircraft right now. */
@@ -347,18 +359,33 @@ float bearingDeg(float lat1, float lon1, float lat2, float lon2) {
   return b;
 }
 
+namespace {
+float angleBetween(float a, float b) {
+  float diff = fmodf(fabsf(a - b), 360.0f);
+  return diff > 180.0f ? 360.0f - diff : diff;
+}
+}  // namespace
+
+bool headedBackToOrigin(float lat, float lon, float track_deg, float gs_knots,
+                        float origin_lat, float origin_lon, float dest_lat,
+                        float dest_lon) {
+  if (gs_knots < kHeadingCheckMinKnots ||
+      distanceKm(lat, lon, dest_lat, dest_lon) < kOriginCheckMinFromDestKm ||
+      distanceKm(lat, lon, origin_lat, origin_lon) < kOriginCheckMinKm) {
+    return false;
+  }
+  return angleBetween(track_deg, bearingDeg(lat, lon, origin_lat, origin_lon)) <
+         kTowardOriginDeg;
+}
+
 bool headingConsistent(float lat, float lon, float track_deg, float gs_knots,
                        float dest_lat, float dest_lon) {
   if (gs_knots < kHeadingCheckMinKnots ||
       distanceKm(lat, lon, dest_lat, dest_lon) < kHeadingCheckMinKm) {
     return true;
   }
-  float diff = fabsf(track_deg - bearingDeg(lat, lon, dest_lat, dest_lon));
-  diff = fmodf(diff, 360.0f);
-  if (diff > 180.0f) {
-    diff = 360.0f - diff;
-  }
-  return diff <= kHeadingToleranceDeg;
+  return angleBetween(track_deg, bearingDeg(lat, lon, dest_lat, dest_lon)) <=
+         kHeadingToleranceDeg;
 }
 
 float distanceKm(float lat1, float lon1, float lat2, float lon2) {
