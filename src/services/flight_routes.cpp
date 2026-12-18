@@ -23,6 +23,9 @@ constexpr size_t kMaxCandidates = 8;
 constexpr unsigned long kRetryAfterErrorMs = 2UL * 60UL * 1000UL;
 /** HTTP 429: adsbdb blocks for 1-5 minutes, so stop asking for 5. */
 constexpr unsigned long kBackoffAfterRateLimitMs = 5UL * 60UL * 1000UL;
+/** Network or 5xx error: pause all lookups this long, so an adsbdb outage
+ *  doesn't add a connect timeout to every fetch cycle. */
+constexpr unsigned long kBackoffAfterErrorMs = 60UL * 1000UL;
 /** Answers (found or not) are refreshed after this long, in case the
  *  database learns the flight or the airline reuses the number. */
 constexpr unsigned long kEntryMaxAgeMs = 12UL * 60UL * 60UL * 1000UL;
@@ -362,6 +365,12 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
       s_backoff = true;
       s_backoff_until_ms = millis() + kBackoffAfterRateLimitMs;
       Serial.println("route: rate limited, pausing lookups for 5 min");
+      break;
+    }
+    if (state == State::kError) {
+      s_backoff = true;
+      s_backoff_until_ms = millis() + kBackoffAfterErrorMs;
+      Serial.println("route: lookup failed, pausing lookups for 1 min");
       break;
     }
   }

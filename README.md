@@ -107,7 +107,7 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 - Source: [adsbdb.com](https://www.adsbdb.com) `https://api.adsbdb.com/v0/callsign/<CALLSIGN>`; the flight route data is the work of David Taylor (Edinburgh) and Jim Mason (Glasgow)
 - Only airline-style callsigns are looked up (three letters then a digit: `JBU1234`, `DAL5`); registrations such as `N123AB` have no routes
 - Runs on the ADS-B task in the wait between fetches: up to `kRouteLookupsPerCycle` (3) per cycle, nearest aircraft first, none started more than `kRouteLookupWindowMs` (3 s) into the wait, so the adsb.fi cadence doesn't change. That's at most 36 requests a minute; adsbdb starts rate-limiting at 512. On HTTP 429 lookups pause for 5 minutes
-- Every answer is cached per callsign (80 entries) and refreshed after 12 hours; "unknown" and 4xx answers are cached too, network and 5xx errors are retried after 2 minutes
+- Every answer is cached per callsign (80 entries) and refreshed after 12 hours; "unknown" and 4xx answers are cached too. A network or 5xx error pauses all lookups for a minute (so an adsbdb outage doesn't slow the radar) and that callsign is retried after 2 minutes
 - **Plausibility check** — a route is shown only if flying from origin to destination via the aircraft's position adds no more than 20% + 100 km to the direct distance. This hides the stale entries every crowd-sourced route database has: adsbdb lists `JBU1234` as San Juan → Orlando, so a `JBU1234` showing up over Boston gets no route rather than a wrong one. For multi-stop routes the leg the aircraft is on is shown
 - Codes are IATA (`BOS`) when the airport has one, else ICAO (`KBED`)
 
