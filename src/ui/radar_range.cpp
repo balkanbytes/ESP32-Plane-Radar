@@ -5,6 +5,7 @@
 #include <Preferences.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace ui::radar {
@@ -15,6 +16,7 @@ constexpr char kPrefsNamespace[] = "planeradar";
 constexpr char kPrefsRangeKey[] = "rangeIdx";
 constexpr char kPrefsMilesKey[] = "useMiles";
 constexpr char kPrefsRunwaysKey[] = "showRwys";
+constexpr char kPrefsAltColorsKey[] = "altColors";
 constexpr uint8_t kDefaultRangeIndex = 1;  // 10 km ring
 constexpr float kKmPerMile = 1.609344f;
 
@@ -22,6 +24,7 @@ Preferences s_prefs;
 uint8_t s_range_index = kDefaultRangeIndex;
 bool s_use_miles = false;
 bool s_show_runways = true;
+bool s_altitude_colors = true;
 
 void saveRangeIndex() {
   if (!s_prefs.begin(kPrefsNamespace, false)) {
@@ -44,6 +47,14 @@ void saveShowRunways() {
     return;
   }
   s_prefs.putBool(kPrefsRunwaysKey, s_show_runways);
+  s_prefs.end();
+}
+
+void saveAltitudeColors() {
+  if (!s_prefs.begin(kPrefsNamespace, false)) {
+    return;
+  }
+  s_prefs.putBool(kPrefsAltColorsKey, s_altitude_colors);
   s_prefs.end();
 }
 
@@ -70,6 +81,7 @@ void rangeInit() {
       (saved < kRangePresetCount) ? saved : kDefaultRangeIndex;
   s_use_miles = s_prefs.getBool(kPrefsMilesKey, false);
   s_show_runways = s_prefs.getBool(kPrefsRunwaysKey, true);
+  s_altitude_colors = s_prefs.getBool(kPrefsAltColorsKey, true);
   s_prefs.end();
 }
 
@@ -109,6 +121,41 @@ bool useMiles() { return s_use_miles; }
 
 bool showRunways() { return s_show_runways; }
 
+bool useAltitudeColors() { return s_altitude_colors; }
+
+int rangeCurrentRing3Km() {
+  return static_cast<int>(lroundf(rangeCurrent().ring3_km));
+}
+
+bool saveRangeFromPortalKm(const char* km_text) {
+  if (km_text == nullptr || km_text[0] == '\0') {
+    return false;
+  }
+  char* end = nullptr;
+  const long km = strtol(km_text, &end, 10);
+  if (end == km_text || *end != '\0') {
+    return false;
+  }
+  for (size_t i = 0; i < kRangePresetCount; ++i) {
+    if (lroundf(kRangePresets[i].ring3_km) == km) {
+      if (i == s_range_index) {
+        return false;
+      }
+      s_range_index = static_cast<uint8_t>(i);
+      saveRangeIndex();
+      Serial.printf("Range (portal): %ld km ring\n", km);
+      return true;
+    }
+  }
+  return false;
+}
+
+void saveAltitudeColorsFromPortal(const char* checkbox_value) {
+  s_altitude_colors = portalCheckboxChecked(checkbox_value);
+  saveAltitudeColors();
+  Serial.printf("Altitude colors: %s\n", s_altitude_colors ? "on" : "off");
+}
+
 void saveMilesFromPortal(const char* checkbox_value) {
   s_use_miles = portalCheckboxChecked(checkbox_value);
   saveUseMiles();
@@ -138,9 +185,11 @@ void formatCurrentRing3Label(char* buf, size_t len) {
 void unitsReset() {
   s_use_miles = false;
   s_show_runways = true;
+  s_altitude_colors = true;
   if (s_prefs.begin(kPrefsNamespace, false)) {
     s_prefs.remove(kPrefsMilesKey);
     s_prefs.remove(kPrefsRunwaysKey);
+    s_prefs.remove(kPrefsAltColorsKey);
     s_prefs.end();
   }
 }

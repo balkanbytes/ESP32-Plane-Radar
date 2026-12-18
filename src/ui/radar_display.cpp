@@ -24,6 +24,8 @@ uint16_t kColorGrid = 0x0320;
 uint16_t kColorLabel = 0xFFFF;
 uint16_t kColorCenter = 0xFFFF;
 uint16_t kColorAircraft = 0x001F;
+uint16_t kColorAircraftMid = 0x47E8;
+uint16_t kColorAircraftHigh = 0xEF5D;
 uint16_t kColorTrackVector = 0xFFFF;
 uint16_t kColorTagType = 0x5DFF;
 uint16_t kColorTagAltitude = 0xFFE0;
@@ -186,6 +188,10 @@ void initPalette() {
     radar::kColorAircraft =
         tft.color565(radar::kAircraftR, radar::kAircraftG, radar::kAircraftB);
   }
+  radar::kColorAircraftMid = tft.color565(
+      radar::kAircraftMidR, radar::kAircraftMidG, radar::kAircraftMidB);
+  radar::kColorAircraftHigh = tft.color565(
+      radar::kAircraftHighR, radar::kAircraftHighG, radar::kAircraftHighB);
   radar::kColorTrackVector =
       tft.color565(radar::kTrackR, radar::kTrackG, radar::kTrackB);
   radar::kColorTagType =
@@ -296,9 +302,22 @@ bool beyondRingEdgeDotFromLatLon(float lat, float lon, int* out_x, int* out_y) {
   return true;
 }
 
-void drawBeyondRingDot(int x, int y) {
-  s_draw->fillSmoothCircle(x, y, radar::kBeyondRingDotRadiusPx,
-                           radar::kColorAircraft);
+/** Symbol color: altitude band when enabled and known, else the default red. */
+uint16_t aircraftColor(const services::adsb::Aircraft& plane) {
+  if (!radar::useAltitudeColors() || plane.alt_ft == services::adsb::kAltitudeUnknown) {
+    return radar::kColorAircraft;
+  }
+  if (plane.alt_ft < radar::kAltBandLowMaxFt) {
+    return radar::kColorAircraft;
+  }
+  if (plane.alt_ft < radar::kAltBandMidMaxFt) {
+    return radar::kColorAircraftMid;
+  }
+  return radar::kColorAircraftHigh;
+}
+
+void drawBeyondRingDot(int x, int y, uint16_t color) {
+  s_draw->fillSmoothCircle(x, y, radar::kBeyondRingDotRadiusPx, color);
 }
 
 void clipPointToOuterRing(int x0, int y0, int* x1, int* y1) {
@@ -527,6 +546,7 @@ struct BeyondDotDrawItem {
   int x = 0;
   int y = 0;
   int dist_sq = 0;
+  uint16_t color = 0;
 };
 
 void sortDrawItemsFarFirst(AircraftDrawItem* items, size_t count) {
@@ -545,9 +565,9 @@ void sortDrawItemsFarFirst(AircraftDrawItem* items, size_t count) {
  * Tag placement with simple collision avoidance. Aircraft nearest the center
  * are placed first. Each tag starts at the original spot (beside the symbol,
  * toward the center); only if that box overlaps an already placed tag, another
- * aircraft symbol or the range label does it try the other side and
- * vertical shifts of up to one tag height, keeping only boxes fully visible
- * on the round panel, and drawing a leader line to the aircraft. If
+ * aircraft symbol, an airport label or the range label does it try the other
+ * side and vertical shifts of up to one tag height, keeping only boxes fully
+ * visible on the round panel, and drawing a leader line to the aircraft. If
  * nothing fits, the original spot is used.
  */
 void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
@@ -595,6 +615,17 @@ void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
     auto collides = [&](const TagBox& box) {
       if (boxesOverlap(box, scale_label)) {
         return true;
+      }
+      for (size_t a = 0; a < runway::airportLabelCount(); ++a) {
+        const runway::LabelBox& lb = runway::airportLabel(a);
+        TagBox label;
+        label.left = lb.left;
+        label.top = lb.top;
+        label.right = lb.right;
+        label.bottom = lb.bottom;
+        if (boxesOverlap(box, label)) {
+          return true;
+        }
       }
       for (size_t k = 0; k < count; ++k) {
         if (k != n && boxesOverlap(box, symbols[k])) {
@@ -705,12 +736,13 @@ void drawAircraft() {
     dots[dot_count].x = dot_x;
     dots[dot_count].y = dot_y;
     dots[dot_count].dist_sq = distSqFromCenter(dot_x, dot_y);
+    dots[dot_count].color = aircraftColor(planes[i]);
     ++dot_count;
   }
 
   sortBeyondDotsFarFirst(dots, dot_count);
   for (size_t d = 0; d < dot_count; ++d) {
-    drawBeyondRingDot(dots[d].x, dots[d].y);
+    drawBeyondRingDot(dots[d].x, dots[d].y, dots[d].color);
   }
 
   sortDrawItemsFarFirst(items, draw_count);
@@ -720,7 +752,7 @@ void drawAircraft() {
     const int y = items[d].y;
     drawSpeedVector(x, y, planes[i].nose_deg, planes[i].track_deg,
                     planes[i].gs_knots, radar::kColorTrackVector);
-    drawHeadingTriangle(x, y, planes[i].nose_deg, radar::kColorAircraft);
+    drawHeadingTriangle(x, y, planes[i].nose_deg, aircraftColor(planes[i]));
   }
   placeAndDrawTags(items, draw_count, planes);
 }

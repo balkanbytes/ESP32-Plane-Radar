@@ -50,6 +50,14 @@ bool showRunways();
 /** WiFi portal checkbox: "T" = miles, otherwise km. */
 void saveMilesFromPortal(const char* checkbox_value);
 void saveRunwaysFromPortal(const char* checkbox_value);
+/** Color aircraft symbols by altitude band (portal checkbox; default on). */
+bool useAltitudeColors();
+void saveAltitudeColorsFromPortal(const char* checkbox_value);
+/** Current preset's ring-3 distance in whole km (5, 10, 15, 25). */
+int rangeCurrentRing3Km();
+/** Portal range dropdown: select the preset whose ring 3 is km_text km.
+ *  Saves; returns true if the range changed. */
+bool saveRangeFromPortalKm(const char* km_text);
 void formatRing3Label(char* buf, size_t len, float ring3_km, bool use_miles);
 void formatCurrentRing3Label(char* buf, size_t len);
 /** Reset distance units to km (e.g. with WiFi credential wipe). */

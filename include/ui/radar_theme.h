@@ -118,6 +118,21 @@ constexpr uint8_t kGridB = 32;
 constexpr uint8_t kAircraftR = 255;
 constexpr uint8_t kAircraftG = 0;
 constexpr uint8_t kAircraftB = 0;
+/**
+ * Altitude bands for the aircraft symbol (portal: "Color aircraft by
+ * altitude"). Below kAltBandLowMaxFt the symbol keeps kAircraft (red): traffic
+ * you can usually see from the ground. Mid is bright green, cruise (at or
+ * above FL180) is white. Both have R == B, so they look the same whether or
+ * not the panel swaps red and blue (the GC9A01 build pre-swaps red only).
+ */
+constexpr int32_t kAltBandLowMaxFt = 5000;
+constexpr int32_t kAltBandMidMaxFt = 18000;
+constexpr uint8_t kAircraftMidR = 70;
+constexpr uint8_t kAircraftMidG = 255;
+constexpr uint8_t kAircraftMidB = 70;
+constexpr uint8_t kAircraftHighR = 235;
+constexpr uint8_t kAircraftHighG = 235;
+constexpr uint8_t kAircraftHighB = 235;
 constexpr uint8_t kTrackR = 255;
 constexpr uint8_t kTrackG = 0;
 constexpr uint8_t kTrackB = 255;
@@ -140,6 +155,8 @@ extern uint16_t kColorGrid;
 extern uint16_t kColorLabel;
 extern uint16_t kColorCenter;
 extern uint16_t kColorAircraft;
+extern uint16_t kColorAircraftMid;
+extern uint16_t kColorAircraftHigh;
 extern uint16_t kColorTrackVector;
 extern uint16_t kColorTagType;
 extern uint16_t kColorTagAltitude;

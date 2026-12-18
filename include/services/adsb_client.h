@@ -1,5 +1,7 @@
 #pragma once
 
+#include <climits>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -18,7 +20,11 @@ struct Aircraft {
   char callsign[9];
   char type[5];
   char alt[12];
+  /** Barometric (else geometric) altitude in feet; kAltitudeUnknown if absent. */
+  int32_t alt_ft;
 };
+
+constexpr int32_t kAltitudeUnknown = INT32_MIN;
 
 constexpr size_t kMaxAircraft = 64;
 

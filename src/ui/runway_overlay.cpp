@@ -18,6 +18,10 @@ constexpr float kKmPerDeg = 111.0f;
 constexpr float kDegToRad = 3.14159265f / 180.0f;
 constexpr size_t kMaxAirportLabels = 32;
 
+/** Airport label boxes drawn this frame (aircraft tags steer around them). */
+LabelBox s_label_boxes[kMaxAirportLabels];
+size_t s_label_box_count = 0;
+
 bool s_in_range[data::large_airports::kAirportCount];
 bool s_label_pending[data::large_airports::kAirportCount];
 
@@ -172,6 +176,9 @@ void drawBoldRunwayLabel(lgfx::LGFXBase& gfx, const char* ident, int mx, int my)
   const int left = mx - tw / 2 - kPadX;
   const int top = my - th - kPadY;
   gfx.fillRect(left, top, tw + kPadX * 2, th + kPadY, radar::kColorBackground);
+  if (s_label_box_count < kMaxAirportLabels) {
+    s_label_boxes[s_label_box_count++] = {left, top, left + tw + kPadX * 2, my};
+  }
   gfx.setTextColor(radar::kColorRunwayLabel, radar::kColorBackground);
   gfx.drawString(ident, mx - 1, my);
   gfx.drawString(ident, mx + 1, my);
@@ -248,7 +255,12 @@ void drawAirportLabel(lgfx::LGFXBase& gfx,
 
 }  // namespace
 
+size_t airportLabelCount() { return s_label_box_count; }
+
+const LabelBox& airportLabel(size_t i) { return s_label_boxes[i]; }
+
 void drawLargeAirportRunways(lgfx::LGFXBase& gfx) {
+  s_label_box_count = 0;
   if (!radar::showRunways()) {
     return;
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build runway dataset from OurAirports (large_airport only)."""
+"""Build runway dataset from OurAirports (large_airport, plus EXTRA_IDENTS)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,13 @@ RUNWAYS_URL = (
     "https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/"
     "runways.csv"
 )
+
+# Smaller airports to include anyway (any OurAirports type), e.g. a busy
+# general-aviation field near the radar. Add ICAO idents here and re-run.
+EXTRA_IDENTS = frozenset({
+    "KBED",  # Hanscom Field, Bedford MA
+})
+
 
 def fetch_csv(url: str) -> list[dict[str, str]]:
     with urllib.request.urlopen(url, timeout=60) as resp:
@@ -67,9 +74,9 @@ def build_dataset() -> tuple[
 
     large_idents: dict[str, tuple[int, int]] = {}
     for a in airports:
-        if a.get("type") != "large_airport":
-            continue
         ident = (a.get("ident") or "").strip()
+        if a.get("type") != "large_airport" and ident not in EXTRA_IDENTS:
+            continue
         if len(ident) != 4:
             continue
         lat = coord_e7(a.get("latitude_deg"))

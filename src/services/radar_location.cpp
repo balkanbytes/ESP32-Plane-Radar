@@ -1,6 +1,7 @@
 #include "services/radar_location.h"
 
 #include <Preferences.h>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -71,6 +72,109 @@ bool saveFromStrings(const char* lat_str, const char* lon_str) {
     return false;
   }
   if (!validLatLon(lat, lon)) {
+    return false;
+  }
+  persist(lat, lon);
+  Serial.printf("Radar location saved: %.6f, %.6f\n", lat, lon);
+  return true;
+}
+
+namespace {
+
+/** Skip spaces, tabs and degree signs (UTF-8 C2 B0, or a bare 0xB0). */
+const char* skipFiller(const char* p) {
+  for (;;) {
+    if (*p == ' ' || *p == '\t') {
+      ++p;
+    } else if (static_cast<unsigned char>(p[0]) == 0xC2 &&
+               static_cast<unsigned char>(p[1]) == 0xB0) {
+      p += 2;
+    } else if (static_cast<unsigned char>(*p) == 0xB0) {
+      ++p;
+    } else {
+      return p;
+    }
+  }
+}
+
+/** One coordinate: a number, optionally followed by N/S/E/W. */
+bool parseOne(const char** cursor, double* value, char* hemisphere) {
+  const char* p = skipFiller(*cursor);
+  char* end = nullptr;
+  const double v = strtod(p, &end);
+  if (end == p) {
+    return false;
+  }
+  p = skipFiller(end);
+  *hemisphere = '\0';
+  const char h = static_cast<char>(*p & ~0x20);  // upper-case ASCII letters
+  if (h == 'N' || h == 'S' || h == 'E' || h == 'W') {
+    *hemisphere = h;
+    ++p;
+  }
+  *value = v;
+  *cursor = p;
+  return true;
+}
+
+double applyHemisphere(double v, char h) {
+  if (h == 'S' || h == 'W') {
+    return -fabs(v);
+  }
+  if (h == 'N' || h == 'E') {
+    return fabs(v);
+  }
+  return v;
+}
+
+}  // namespace
+
+bool parseLatLonText(const char* text, double* lat_out, double* lon_out) {
+  if (text == nullptr) {
+    return false;
+  }
+  const char* p = text;
+  double a = 0.0;
+  double b = 0.0;
+  char ha = '\0';
+  char hb = '\0';
+  if (!parseOne(&p, &a, &ha)) {
+    return false;
+  }
+  p = skipFiller(p);
+  if (*p == ',' || *p == ';' || *p == '/') {
+    ++p;
+  }
+  if (!parseOne(&p, &b, &hb)) {
+    return false;
+  }
+  p = skipFiller(p);
+  if (*p != '\0') {
+    return false;
+  }
+  // "71.19° W, 42.50° N": letters say the order is lon, lat.
+  if ((ha == 'E' || ha == 'W') && (hb == 'N' || hb == 'S' || hb == '\0')) {
+    const double t = a;
+    a = b;
+    b = t;
+    const char th = ha;
+    ha = hb;
+    hb = th;
+  }
+  const double lat = applyHemisphere(a, ha);
+  const double lon = applyHemisphere(b, hb);
+  if (!validLatLon(lat, lon)) {
+    return false;
+  }
+  *lat_out = lat;
+  *lon_out = lon;
+  return true;
+}
+
+bool saveFromText(const char* text) {
+  double lat = 0.0;
+  double lon = 0.0;
+  if (!parseLatLonText(text, &lat, &lon)) {
     return false;
   }
   persist(lat, lon);

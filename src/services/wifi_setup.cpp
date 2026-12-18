@@ -3,8 +3,10 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include <Preferences.h>
 #include <esp_system.h>
@@ -77,14 +79,25 @@ void startLanWebPortal();
 void stopLanWebPortal();
 bool wifiLinkUp();
 
-constexpr int kCoordParamLen = 20;
-constexpr char kCoordInputAttrs[] =
-    " type=\"number\" step=\"0.000001\"";
+// --- Portal settings (shown on the Wi-Fi page and on the Setup page) ---
 
-WiFiManagerParameter s_param_lat("radar_lat", "Latitude (deg)", "0",
-                                kCoordParamLen, kCoordInputAttrs);
-WiFiManagerParameter s_param_lon("radar_lon", "Longitude (deg)", "0",
-                                kCoordParamLen, kCoordInputAttrs);
+constexpr int kLocParamLen = 48;
+WiFiManagerParameter s_param_loc(
+    "radar_loc", "Home location (lat, lon)", "", kLocParamLen,
+    "type='text' autocomplete='off' autocapitalize='off' "
+    "placeholder='42.50480, -71.19560'");
+WiFiManagerParameter s_loc_hint(
+    "<div style='font-size:.85em;text-align:left;opacity:.75'>Paste from Google "
+    "Maps: right-click (or long-press) your home and click the coordinates to "
+    "copy them. Apple Maps format (42.5048&deg; N, 71.1956&deg; W) works too."
+    "</div>");
+
+// Range: a <select> (raw HTML) that writes into a hidden parameter, because
+// WiFiManager only reads <input> fields it rendered itself.
+char s_range_select_html[640] = "";
+WiFiManagerParameter s_range_select(s_range_select_html);
+WiFiManagerParameter s_param_range("radar_range", "", "10", 4, "type='hidden'",
+                                   WFM_NO_LABEL);
 
 char s_miles_checkbox_attrs[32] = "type=\"checkbox\"";
 WiFiManagerParameter s_param_miles("use_miles", "Display distances in miles", "T", 2,
@@ -94,39 +107,89 @@ char s_runways_checkbox_attrs[32] = "type=\"checkbox\"";
 WiFiManagerParameter s_param_runways("show_runways", "Show airport runways", "T", 2,
                                      s_runways_checkbox_attrs, WFM_LABEL_AFTER);
 
+char s_altcolors_checkbox_attrs[32] = "type=\"checkbox\"";
+WiFiManagerParameter s_param_altcolors("alt_colors",
+                                       "Color aircraft by altitude", "T", 2,
+                                       s_altcolors_checkbox_attrs, WFM_LABEL_AFTER);
+
+/** "Setup" button: settings only, saved without touching the Wi-Fi connection. */
+constexpr char kSetupMenuHtml[] =
+    "<form action='/param' method='get'><button>Setup (location, range, "
+    "display)</button></form><br/>\n";
+
+void buildRangeSelectHtml() {
+  const int current_km = ui::radar::rangeCurrentRing3Km();
+  size_t used = static_cast<size_t>(snprintf(
+      s_range_select_html, sizeof(s_range_select_html),
+      "<br/><label for='rr_sel'>Radar range (ring label)</label>"
+      "<select id='rr_sel' onchange=\"document.getElementById('radar_range')"
+      ".value=this.value\">"));
+  for (size_t i = 0; i < ui::radar::kRangePresetCount && used < sizeof(s_range_select_html);
+       ++i) {
+    const int km = static_cast<int>(lroundf(ui::radar::kRangePresets[i].ring3_km));
+    const int mi = static_cast<int>(lroundf(ui::radar::kRangePresets[i].ring3_km /
+                                            1.609344f));
+    used += static_cast<size_t>(snprintf(
+        s_range_select_html + used, sizeof(s_range_select_html) - used,
+        "<option value='%d'%s>%d km / %d mi</option>", km,
+        km == current_km ? " selected" : "", km, mi));
+  }
+  if (used < sizeof(s_range_select_html)) {
+    snprintf(s_range_select_html + used, sizeof(s_range_select_html) - used,
+             "</select>");
+  }
+}
+
 void refreshPortalParamValues() {
-  char lat_buf[kCoordParamLen + 1];
-  char lon_buf[kCoordParamLen + 1];
-  snprintf(lat_buf, sizeof(lat_buf), "%.6f", services::location::lat());
-  snprintf(lon_buf, sizeof(lon_buf), "%.6f", services::location::lon());
-  s_param_lat.setValue(lat_buf, kCoordParamLen);
-  s_param_lon.setValue(lon_buf, kCoordParamLen);
+  char loc_buf[kLocParamLen + 1];
+  snprintf(loc_buf, sizeof(loc_buf), "%.6f, %.6f", services::location::lat(),
+           services::location::lon());
+  s_param_loc.setValue(loc_buf, kLocParamLen);
+
+  buildRangeSelectHtml();
+  char range_buf[8];
+  snprintf(range_buf, sizeof(range_buf), "%d", ui::radar::rangeCurrentRing3Km());
+  s_param_range.setValue(range_buf, 4);
+
   snprintf(s_miles_checkbox_attrs, sizeof(s_miles_checkbox_attrs), "type=\"checkbox\"%s",
            ui::radar::useMiles() ? " checked" : "");
   s_param_miles.setValue("T", 2);
   snprintf(s_runways_checkbox_attrs, sizeof(s_runways_checkbox_attrs),
            "type=\"checkbox\"%s", ui::radar::showRunways() ? " checked" : "");
   s_param_runways.setValue("T", 2);
+  snprintf(s_altcolors_checkbox_attrs, sizeof(s_altcolors_checkbox_attrs),
+           "type=\"checkbox\"%s", ui::radar::useAltitudeColors() ? " checked" : "");
+  s_param_altcolors.setValue("T", 2);
 }
 
 void onPortalParamsSaved() {
-  if (!services::location::saveFromStrings(s_param_lat.getValue(),
-                                           s_param_lon.getValue())) {
-    Serial.println("Invalid lat/lon in portal — keeping previous location");
+  if (!services::location::saveFromText(s_param_loc.getValue())) {
+    Serial.println("Invalid location in portal — keeping previous location");
   }
+  ui::radar::saveRangeFromPortalKm(s_param_range.getValue());
   ui::radar::saveMilesFromPortal(s_param_miles.getValue());
   ui::radar::saveRunwaysFromPortal(s_param_runways.getValue());
+  ui::radar::saveAltitudeColorsFromPortal(s_param_altcolors.getValue());
 
   refreshPortalParamValues();
 }
 
 void attachPortalParams(WiFiManager& wm) {
   refreshPortalParamValues();
-  wm.addParameter(&s_param_lat);
-  wm.addParameter(&s_param_lon);
+  wm.addParameter(&s_param_loc);
+  wm.addParameter(&s_loc_hint);
+  wm.addParameter(&s_range_select);
+  wm.addParameter(&s_param_range);
   wm.addParameter(&s_param_miles);
   wm.addParameter(&s_param_runways);
+  wm.addParameter(&s_param_altcolors);
   wm.setSaveParamsCallback(onPortalParamsSaved);
+  // Keep the settings on the Wi-Fi page for first-time setup ("custom" does not
+  // move them off it the way the "param" menu id does), and add a Setup button
+  // that opens /param: same fields, saved without reconnecting Wi-Fi.
+  wm.setCustomMenuHTML(kSetupMenuHtml);
+  std::vector<const char*> menu = {"wifi", "custom", "info", "exit", "sep", "update"};
+  wm.setMenu(menu);
 }
 
 void markForceConfigPortal() {

@@ -240,6 +240,12 @@ void fillTagFields(Aircraft* ac, const JsonObject& plane) {
 
   copyJsonStringTrimmed(plane, "t", ac->type, sizeof(ac->type));
   formatAltitudeTag(plane, ac->alt, sizeof(ac->alt));
+
+  float alt = 0.0f;
+  ac->alt_ft = (readJsonFloat(plane, "alt_baro", &alt) ||
+                readJsonFloat(plane, "alt_geom", &alt))
+                   ? static_cast<int32_t>(lroundf(alt))
+                   : kAltitudeUnknown;
 }
 
 }  // namespace
