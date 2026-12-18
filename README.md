@@ -41,7 +41,7 @@ The same portal runs on the setup AP and on the device’s LAN IP while connecte
 
 | Field | Purpose |
 |-------|---------|
-| **Home location (lat, lon)** | Radar center and ADS-B query position, as one pasted string: Google Maps (`42.50480, -71.19560`, right-click or long-press → click the coordinates) or Apple Maps (`42.5048° N, 71.1956° W`). Invalid text keeps the previous location. Defaults in `config.h` until set |
+| **Home location (lat, lon)** | Radar center and ADS-B query position, as one pasted string: Google Maps (`42.50480, -71.19560`, right-click or long-press → click the coordinates) or Apple Maps (`42.5048° N, 71.1956° W`). Invalid text keeps the previous location; that includes a latitude marked E/W, a longitude marked N/S, a minus sign with N or E, and anything that isn't a plain decimal number. Defaults in `config.h` until set |
 | **Radar range** | Same presets as the BOOT tap (5 / 10 / 15 / 25 km ring label); handy when the case covers BOOT |
 | **Display distances in miles** | Ring scale label in **mi** instead of **km** (e.g. `6mi` vs `10km`) |
 | **Show airport runways** | Major-airport runway overlay on the radar (off to hide) |
@@ -102,6 +102,7 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 - Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
 - Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
 - The serial log prints the aircraft count, free heap and the fetch task's spare stack after each fetch
+- Between fetches aircraft are dead-reckoned along their track (east-west scaled by cos(latitude), like the map projection), for at most 30 s past their last fix. If no fetch has succeeded for 60 s, aircraft are cleared and the radar shows **No ADS-B data** until data returns
 
 ### Routes
 

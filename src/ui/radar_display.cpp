@@ -232,10 +232,16 @@ void offsetKmFromCenter(float lat, float lon, float* dx_km, float* dy_km,
   *dist_km = sqrtf((*dx_km) * (*dx_km) + (*dy_km) * (*dy_km));
 }
 
+/** Stop dead-reckoning this long after a fix: the aircraft could have turned. */
+constexpr unsigned long kMaxExtrapolationMs = 30000;
+/** With no successful fetch for this long, aircraft are no longer drawn. */
+constexpr unsigned long kAircraftStaleMs = 60000;
+
 /**
  * Dead-reckon an aircraft's position from its last-fetched fix along its ground
- * track, so it moves smoothly between ADS-B updates. Uses the same flat
- * 1° ≈ 111 km projection as offsetKmFromCenter(), so it round-trips exactly.
+ * track, so it moves smoothly between ADS-B updates. Same flat projection as
+ * offsetKmFromCenter(): 1 degree of latitude = 111 km, 1 degree of longitude =
+ * 111 km x cos(latitude). Capped at kMaxExtrapolationMs past the fix.
  */
 void extrapolatedLatLon(const services::adsb::Aircraft& plane,
                         unsigned long base_ms, float* lat, float* lon) {
@@ -245,7 +251,10 @@ void extrapolatedLatLon(const services::adsb::Aircraft& plane,
     return;
   }
   // Elapsed since the fix was measured = time since fetch + the fix's own age.
-  const unsigned long elapsed_ms = (millis() - base_ms) + plane.pos_age_ms;
+  unsigned long elapsed_ms = (millis() - base_ms) + plane.pos_age_ms;
+  if (elapsed_ms > kMaxExtrapolationMs) {
+    elapsed_ms = kMaxExtrapolationMs;
+  }
   const float elapsed_h = static_cast<float>(elapsed_ms) / 3600000.0f;
   const float dist_km = plane.gs_knots * 1.852f * elapsed_h;  // knots -> km
   if (dist_km <= 0.0f) {
@@ -253,8 +262,11 @@ void extrapolatedLatLon(const services::adsb::Aircraft& plane,
   }
   constexpr float kDegToRad = 0.01745329252f;
   const float rad = plane.track_deg * kDegToRad;  // track: 0 = N, 90 = E
+  const float cos_lat = cosf(plane.lat * kDegToRad);
   *lat = plane.lat + (dist_km * cosf(rad)) / kKmPerDeg;
-  *lon = plane.lon + (dist_km * sinf(rad)) / kKmPerDeg;
+  if (cos_lat > 0.01f) {
+    *lon = plane.lon + (dist_km * sinf(rad)) / (kKmPerDeg * cos_lat);
+  }
 }
 
 float innerRingMaxKm() {
@@ -1302,14 +1314,31 @@ void drawFlightCard() {
 // Frame
 // ---------------------------------------------------------------------------
 
+/** Shown below the center while the ADS-B data is too old to draw. */
+void drawNoDataNotice() {
+  applyTagStyle();
+  s_draw->setTextDatum(textdatum_t::middle_center);
+  s_draw->setTextColor(radar::kColorCardBorder, radar::kColorBackground);
+  s_draw->drawString("No ADS-B data", radar::kCenterX,
+                     radar::kCenterY + radar::kGridOuterRadius / 2);
+  s_draw->setTextDatum(textdatum_t::top_left);
+}
+
 void drawAircraft() {
   initLabelMetrics();
 
   // Snapshot under the adsb lock (the fetch may run on another thread).
   static services::adsb::Aircraft planes[services::adsb::kMaxAircraft];
   unsigned long base_ms = 0;
-  const size_t n = services::adsb::snapshotAircraft(
+  size_t n = services::adsb::snapshotAircraft(
       planes, services::adsb::kMaxAircraft, &base_ms);
+  // Feed down (fetches failing while Wi-Fi is up): rather than leave aircraft
+  // coasting on old data, show none and say so.
+  const bool stale = base_ms != 0 && millis() - base_ms > kAircraftStaleMs;
+  if (stale) {
+    n = 0;
+    drawNoDataNotice();
+  }
 
   // Recorded even with trails off, so turning them on shows history at once.
   recordTrails(planes, n, base_ms);

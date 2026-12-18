@@ -105,6 +105,13 @@ bool parseOne(const char** cursor, double* value, char* hemisphere) {
   if (end == p) {
     return false;
   }
+  // Plain decimal only: strtod also takes "nan", "inf" and hex ("0x2A").
+  for (const char* q = p; q < end; ++q) {
+    if (!((*q >= '0' && *q <= '9') || *q == '.' || *q == '-' || *q == '+' ||
+          *q == 'e' || *q == 'E')) {
+      return false;
+    }
+  }
   p = skipFiller(end);
   *hemisphere = '\0';
   const char h = static_cast<char>(*p & ~0x20);  // upper-case ASCII letters
@@ -160,6 +167,15 @@ bool parseLatLonText(const char* text, double* lat_out, double* lon_out) {
     const char th = ha;
     ha = hb;
     hb = th;
+  }
+  // Latitude takes N/S, longitude E/W; "42.5 W" or "71.2 N" is a typo.
+  if ((ha != '\0' && ha != 'N' && ha != 'S') ||
+      (hb != '\0' && hb != 'E' && hb != 'W')) {
+    return false;
+  }
+  // A minus sign with N or E contradicts the letter ("-42.5 N").
+  if ((a < 0.0 && ha == 'N') || (b < 0.0 && hb == 'E')) {
+    return false;
   }
   const double lat = applyHemisphere(a, ha);
   const double lon = applyHemisphere(b, hb);

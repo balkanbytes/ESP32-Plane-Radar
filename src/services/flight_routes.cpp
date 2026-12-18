@@ -359,18 +359,19 @@ bool isPlausible(float lat, float lon, float origin_lat, float origin_lon,
 void lookupPending(const adsb::Aircraft* planes, size_t count,
                    double center_lat, double center_lon, size_t max_lookups,
                    unsigned long deadline_ms) {
-  if (max_lookups == 0) {
-    return;
-  }
   if (max_lookups > kMaxCandidates) {
     max_lookups = kMaxCandidates;
   }
   const unsigned long now = millis();
+  // During a pause no requests go out, but cached routes are still re-checked
+  // against where each aircraft is now (below).
+  bool paused = false;
   if (s_backoff) {
     if (msSince(now, s_backoff_until_ms) < 0) {
-      return;
+      paused = true;
+    } else {
+      s_backoff = false;
     }
-    s_backoff = false;
   }
 
   Candidate cands[kMaxCandidates];
@@ -387,7 +388,7 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
         e->last_seen_ms = now;
         evaluate(e, fixOf(p));  // re-check against where it is now
       }
-      if (!needsLookup(e, now)) {
+      if (paused || !needsLookup(e, now)) {
         continue;
       }
       Candidate c;
