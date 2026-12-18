@@ -1,18 +1,17 @@
 #include "services/adsb_client.h"
 
-#include <HTTPClient.h>
-#include <WiFi.h>  // WiFiClient (no longer pulled in by HTTPClient on core 3.x)
-#include <WiFiClientSecure.h>
+#include <HTTPClient.h>  // HTTP_CODE_OK
 
 #include <ArduinoJson.h>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include <cstring>
 
 #include "config.h"
-#include "services/http_body_framing.h"
+#include "services/https_json.h"
 
 namespace services::adsb {
 
@@ -20,13 +19,10 @@ namespace {
 
 constexpr char kApiBase[] = "https://opendata.adsb.fi/api/v3/lat/";
 constexpr float kKmPerNm = 1.852f;
-constexpr int kConnectTimeoutMs = 5000;  // TLS handshake needs room
-constexpr unsigned long kRequestTimeoutMs = 6000;
 
 Aircraft s_aircraft[kMaxAircraft];
 size_t s_aircraft_count = 0;
 unsigned long s_last_update_ms = 0;
-PollFn s_poll_fn = nullptr;
 SemaphoreHandle_t s_mutex = nullptr;
 
 /** Publish parsed aircraft to the shared buffer atomically. */
@@ -44,91 +40,6 @@ void publish(const Aircraft* src, size_t count) {
   }
 }
 
-void pollNetwork() {
-  if (s_poll_fn != nullptr) {
-    s_poll_fn();
-  }
-}
-
-int performGetWithPoll(HTTPClient& http) {
-  http.setConnectTimeout(kConnectTimeoutMs);
-  const unsigned long deadline = millis() + kRequestTimeoutMs;
-  while (millis() < deadline) {
-    pollNetwork();
-    const int code = http.GET();
-    if (code > 0) {
-      return code;
-    }
-    if (code != HTTPC_ERROR_CONNECTION_REFUSED &&
-        code != HTTPC_ERROR_NOT_CONNECTED) {
-      return code;
-    }
-    delay(5);
-  }
-  return HTTPC_ERROR_READ_TIMEOUT;
-}
-
-/**
- * Pumps the socket one byte at a time, in blocks, without buffering the whole
- * response.
- *
- * Each refill runs the network poll callback, which is why HTTPClient's own
- * body readers (getString/writeToStream) can't be used here -- they block
- * without giving the fetch task a chance to poll. That also means they can't
- * de-chunk for us, so the wire image comes out raw and BodyFramer unwraps it.
- *
- * Where the body ends is BodyFramer's business, not this class's: it stops
- * pulling at the right byte. Reading a little past that point into buffer_ is
- * harmless while the connection is torn down after every fetch.
- */
-class PollingSocketSource {
- public:
-  PollingSocketSource(HTTPClient& http, WiFiClient& stream,
-                      unsigned long deadline)
-      : http_(&http), stream_(&stream), deadline_(deadline) {}
-
-  /** Next raw byte, or -1 once the socket closes or the deadline passes. */
-  int read() {
-    if (pos_ >= len_ && !refill()) {
-      return -1;
-    }
-    return static_cast<unsigned char>(buffer_[pos_++]);
-  }
-
- private:
-  bool refill() {
-    pos_ = 0;
-    len_ = 0;
-    while (millis() < deadline_) {
-      pollNetwork();
-      const int available = stream_->available();
-      if (available > 0) {
-        const int to_read = available > static_cast<int>(sizeof(buffer_))
-                                ? static_cast<int>(sizeof(buffer_))
-                                : available;
-        const int read_bytes = stream_->readBytes(buffer_, to_read);
-        if (read_bytes > 0) {
-          len_ = static_cast<size_t>(read_bytes);
-          return true;
-        }
-      }
-      if (!http_->connected() && stream_->available() <= 0) {
-        break;  // server closed and the socket is drained
-      }
-      delay(1);
-    }
-    return false;
-  }
-
-  HTTPClient* http_;
-  WiFiClient* stream_;
-  unsigned long deadline_;
-  char buffer_[512];
-  size_t pos_ = 0;
-  size_t len_ = 0;
-};
-
-using BodyReader = services::http::BodyFramer<PollingSocketSource>;
 
 float kmToNauticalMiles(float km) { return km / kKmPerNm; }
 
@@ -246,9 +157,93 @@ void fillTagFields(Aircraft* ac, const JsonObject& plane) {
                 readJsonFloat(plane, "alt_geom", &alt))
                    ? static_cast<int32_t>(lroundf(alt))
                    : kAltitudeUnknown;
+
+  float rate = 0.0f;
+  if (readJsonFloat(plane, "baro_rate", &rate) ||
+      readJsonFloat(plane, "geom_rate", &rate)) {
+    if (rate > 32000.0f) rate = 32000.0f;
+    if (rate < -32000.0f) rate = -32000.0f;
+    ac->vert_rate_fpm = static_cast<int16_t>(lroundf(rate));
+  } else {
+    ac->vert_rate_fpm = kVertRateUnknown;
+  }
+
+  ac->icao = parseIcaoHex(plane["hex"].as<const char*>());
+  ac->squawk = parseSquawk(plane["squawk"].as<const char*>());
+  ac->category = packCategory(plane["category"].as<const char*>());
+
+  ac->flags = 0;
+  if (plane["dbFlags"].is<int>() && (plane["dbFlags"].as<int>() & 1) != 0) {
+    ac->flags |= kFlagMilitary;
+  }
+  if (isEmergencySquawk(ac->squawk) ||
+      isEmergencyStatus(plane["emergency"].as<const char*>())) {
+    ac->flags |= kFlagEmergency;
+  }
 }
 
 }  // namespace
+
+uint8_t packCategory(const char* text) {
+  if (text == nullptr || text[0] < 'A' || text[0] > 'D' || text[1] < '0' ||
+      text[1] > '7' || text[2] != '\0') {
+    return 0;
+  }
+  return static_cast<uint8_t>(((text[0] - 'A' + 1) << 4) | (text[1] - '0'));
+}
+
+uint16_t parseSquawk(const char* text) {
+  if (text == nullptr) {
+    return 0;
+  }
+  uint16_t v = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (text[i] < '0' || text[i] > '7') {
+      return 0;
+    }
+    v = static_cast<uint16_t>(v * 10 + (text[i] - '0'));
+  }
+  return text[4] == '\0' ? v : 0;
+}
+
+uint32_t parseIcaoHex(const char* text) {
+  if (text == nullptr) {
+    return 0;
+  }
+  uint32_t flag = 0;
+  if (*text == '~') {
+    flag = kIcaoNonIcaoBit;
+    ++text;
+  }
+  uint32_t v = 0;
+  int digits = 0;
+  for (; *text != '\0'; ++text) {
+    const char c = *text;
+    int d = -1;
+    if (c >= '0' && c <= '9') d = c - '0';
+    else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+    if (d < 0 || ++digits > 6) {
+      return 0;
+    }
+    v = (v << 4) | static_cast<uint32_t>(d);
+  }
+  return digits == 6 ? (v | flag) : 0;
+}
+
+bool isEmergencySquawk(uint16_t squawk) {
+  return squawk == 7500 || squawk == 7600 || squawk == 7700;
+}
+
+bool isEmergencyStatus(const char* status) {
+  if (status == nullptr || status[0] == '\0') {
+    return false;
+  }
+  // "lifeguard" is a medical-priority flight, not distress; "none" is normal
+  // and "reserved" is an unassigned code.
+  return strcmp(status, "none") != 0 && strcmp(status, "lifeguard") != 0 &&
+         strcmp(status, "reserved") != 0;
+}
 
 void init() {
   if (s_mutex == nullptr) {
@@ -256,7 +251,7 @@ void init() {
   }
 }
 
-void setPollFn(PollFn fn) { s_poll_fn = fn; }
+void setPollFn(PollFn fn) { services::http::setPollFn(fn); }
 
 size_t aircraftCount() { return s_aircraft_count; }
 
@@ -299,65 +294,15 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   for (const char* key :
        {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
         "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
-        "category"}) {
+        "category", "squawk", "emergency", "dbFlags", "baro_rate",
+        "geom_rate"}) {
     f[key] = true;
   }
 
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
-  if (!http.begin(client, url)) {
-    Serial.println("adsb: http.begin failed");
-    return false;
-  }
-
-  // HTTPClient only records Transfer-Encoding in the collected headers when
-  // it is asked for up front; _transferEncoding itself is private.
-  static const char* kWantedHeaders[] = {"Transfer-Encoding"};
-  http.collectHeaders(kWantedHeaders, 1);
-
-  http.setTimeout(kRequestTimeoutMs);
-  const int code = performGetWithPoll(http);
-  if (code != HTTP_CODE_OK) {
-    Serial.printf("adsb: HTTP %d\n", code);
-    http.end();
-    return false;
-  }
-
-  WiFiClient* stream = http.getStreamPtr();
-  if (stream == nullptr) {
-    Serial.println("adsb: no response stream");
-    http.end();
-    return false;
-  }
-
-  // On HTTP/1.1 the CDN answers with Transfer-Encoding: chunked, and
-  // getStreamPtr() hands back the raw socket -- chunk sizes and all. BodyFramer
-  // strips that framing back off.
-  const services::http::BodyFraming framing =
-      http.header("Transfer-Encoding").equalsIgnoreCase("chunked")
-          ? services::http::BodyFraming::kChunked
-          : services::http::BodyFraming::kIdentity;
-
-  PollingSocketSource source(http, *stream, millis() + kRequestTimeoutMs);
-  BodyReader body(source, framing, http.getSize());
   JsonDocument doc;
-  const DeserializationError err =
-      deserializeJson(doc, body, DeserializationOption::Filter(filter));
-  // Read off the terminating chunk the parser stopped short of, so the socket
-  // sits at the end of the message. Not needed while every fetch builds its own
-  // connection, but a prerequisite for ever reusing one.
-  body.drain();
-  http.end();
-  if (err) {
-    if (body.framingError()) {
-      Serial.println("adsb: malformed chunked body");
-    } else if (body.bytesRead() == 0) {
-      Serial.println("adsb: empty response");
-    } else {
-      Serial.printf("adsb: JSON parse error: %s\n", err.c_str());
-    }
+  const int code = services::http::getJson(url.c_str(), filter, doc);
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("adsb: fetch failed (%d)\n", code);
     return false;
   }
 
@@ -398,7 +343,10 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   }
 
   publish(parsed, n);
-  Serial.printf("adsb: %u aircraft\n", static_cast<unsigned>(n));
+  Serial.printf("adsb: %u aircraft, free heap %u (min %u), task stack left %u\n",
+                static_cast<unsigned>(n), static_cast<unsigned>(ESP.getFreeHeap()),
+                static_cast<unsigned>(ESP.getMinFreeHeap()),
+                static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   return true;
 }
 

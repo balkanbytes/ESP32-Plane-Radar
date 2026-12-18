@@ -5,12 +5,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "config.h"
 #include "hardware/display.h"
 #include "hardware/display_font.h"
 #include "services/adsb_client.h"
+#include "services/flight_routes.h"
 #include "services/radar_location.h"
 #include "ui/radar_range.h"
 #include "ui/radar_theme.h"
@@ -31,6 +35,8 @@ uint16_t kColorTagType = 0x5DFF;
 uint16_t kColorTagAltitude = 0xFFE0;
 uint16_t kColorRunway = 0x4D5F;
 uint16_t kColorRunwayLabel = 0x7DFF;
+uint16_t kColorMilitary = 0xFC7F;
+uint16_t kColorCardBorder = 0x94B2;
 
 }  // namespace radar
 
@@ -202,6 +208,10 @@ void initPalette() {
       tft.color565(radar::kRunwayR, radar::kRunwayG, radar::kRunwayB);
   radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelR, radar::kRunwayLabelG,
                                           radar::kRunwayLabelB);
+  radar::kColorMilitary =
+      tft.color565(radar::kMilitaryR, radar::kMilitaryG, radar::kMilitaryB);
+  radar::kColorCardBorder =
+      tft.color565(radar::kCardBorderR, radar::kCardBorderG, radar::kCardBorderB);
 }
 
 constexpr float kKmPerDeg = 111.0f;
@@ -366,37 +376,98 @@ int speedLineLengthPx(float gs_knots) {
   return len;
 }
 
-void noseTip(int cx, int cy, float heading_deg, int* tip_x, int* tip_y) {
-  constexpr float kDegToRad = 0.01745329252f;
-  const float rad = heading_deg * kDegToRad;
-  *tip_x = cx + static_cast<int>(lroundf(sinf(rad) * radar::kAircraftNoseLenPx));
-  *tip_y = cy - static_cast<int>(lroundf(cosf(rad) * radar::kAircraftNoseLenPx));
+// ---------------------------------------------------------------------------
+// Aircraft symbols
+// ---------------------------------------------------------------------------
+
+/** Symbol geometry for one aircraft, scaled by its ADS-B emitter category. */
+struct SymbolShape {
+  int nose = radar::kAircraftNoseLenPx;       // center to nose tip
+  int tail = radar::kAircraftTailLenPx;       // center to tail base
+  int half_span = radar::kAircraftTailHalfPx; // half width at the tail
+  bool rotor = false;  // helicopter: body dot + rotor X instead of a triangle
+};
+
+SymbolShape symbolShape(const services::adsb::Aircraft& plane) {
+  float scale = 1.0f;
+  switch (plane.category) {
+    case services::adsb::kCategoryLight:
+    case services::adsb::kCategoryGlider:
+    case services::adsb::kCategoryLighterThanAir:
+      scale = 0.7f;
+      break;
+    case services::adsb::kCategorySmall:
+      scale = 0.85f;
+      break;
+    case services::adsb::kCategoryHeavy:
+      scale = 1.25f;
+      break;
+    default:
+      break;
+  }
+  SymbolShape shape;
+  shape.nose = std::max(3, static_cast<int>(lroundf(radar::kAircraftNoseLenPx * scale)));
+  shape.tail = std::max(1, static_cast<int>(lroundf(radar::kAircraftTailLenPx * scale)));
+  shape.half_span =
+      std::max(2, static_cast<int>(lroundf(radar::kAircraftTailHalfPx * scale)));
+  shape.rotor = plane.category == services::adsb::kCategoryRotorcraft;
+  return shape;
 }
 
-void drawHeadingTriangle(int cx, int cy, float heading_deg, uint16_t color) {
+/** Half size of the box a symbol (plus margin) occupies, for tag placement. */
+int symbolHalfPx(const SymbolShape& shape) {
+  return shape.rotor ? shape.nose + 2 : shape.nose + shape.half_span;
+}
+
+int rotorBodyRadius(const SymbolShape& shape) {
+  return std::max(2, shape.half_span * 3 / 4);
+}
+
+/** Where the speed vector starts: the nose tip, or the rotor body's edge. */
+void noseTip(int cx, int cy, float heading_deg, const SymbolShape& shape,
+             int* tip_x, int* tip_y) {
   constexpr float kDegToRad = 0.01745329252f;
+  const float rad = heading_deg * kDegToRad;
+  const int len = shape.rotor ? rotorBodyRadius(shape) : shape.nose;
+  *tip_x = cx + static_cast<int>(lroundf(sinf(rad) * len));
+  *tip_y = cy - static_cast<int>(lroundf(cosf(rad) * len));
+}
+
+void drawAircraftSymbol(int cx, int cy, float heading_deg,
+                        const SymbolShape& shape, uint16_t color) {
+  constexpr float kDegToRad = 0.01745329252f;
+  if (shape.rotor) {
+    s_draw->fillCircle(cx, cy, rotorBodyRadius(shape), color);
+    for (float offset : {45.0f, -45.0f}) {
+      const float rad = (heading_deg + offset) * kDegToRad;
+      const int dx = static_cast<int>(lroundf(sinf(rad) * shape.nose));
+      const int dy = static_cast<int>(lroundf(-cosf(rad) * shape.nose));
+      s_draw->drawWideLine(cx - dx, cy - dy, cx + dx, cy + dy,
+                           radar::kRotorLineHalfWidth, color);
+    }
+    return;
+  }
+
   const float rad = heading_deg * kDegToRad;
   const float sin_h = sinf(rad);
   const float cos_h = cosf(rad);
 
   int tip_x = 0;
   int tip_y = 0;
-  noseTip(cx, cy, heading_deg, &tip_x, &tip_y);
+  noseTip(cx, cy, heading_deg, shape, &tip_x, &tip_y);
 
-  const int base_x =
-      cx - static_cast<int>(lroundf(sin_h * static_cast<float>(radar::kAircraftTailLenPx)));
-  const int base_y =
-      cy + static_cast<int>(lroundf(cos_h * static_cast<float>(radar::kAircraftTailLenPx)));
+  const int base_x = cx - static_cast<int>(lroundf(sin_h * static_cast<float>(shape.tail)));
+  const int base_y = cy + static_cast<int>(lroundf(cos_h * static_cast<float>(shape.tail)));
 
-  const int wing_x = static_cast<int>(lroundf(cos_h * radar::kAircraftTailHalfPx));
-  const int wing_y = static_cast<int>(lroundf(sin_h * radar::kAircraftTailHalfPx));
+  const int wing_x = static_cast<int>(lroundf(cos_h * shape.half_span));
+  const int wing_y = static_cast<int>(lroundf(sin_h * shape.half_span));
 
   s_draw->fillTriangle(tip_x, tip_y, base_x + wing_x, base_y + wing_y,
                        base_x - wing_x, base_y - wing_y, color);
 }
 
 void drawSpeedVector(int cx, int cy, float heading_deg, float track_deg,
-                     float gs_knots, uint16_t color) {
+                     float gs_knots, const SymbolShape& shape, uint16_t color) {
   const int len = speedLineLengthPx(gs_knots);
   if (len <= 0) {
     return;
@@ -404,7 +475,7 @@ void drawSpeedVector(int cx, int cy, float heading_deg, float track_deg,
 
   int tip_x = 0;
   int tip_y = 0;
-  noseTip(cx, cy, heading_deg, &tip_x, &tip_y);
+  noseTip(cx, cy, heading_deg, shape, &tip_x, &tip_y);
 
   constexpr float kDegToRad = 0.01745329252f;
   const float rad = track_deg * kDegToRad;
@@ -418,6 +489,157 @@ void drawSpeedVector(int cx, int cy, float heading_deg, float track_deg,
                        color);
 }
 
+void drawRing(int cx, int cy, int r, uint16_t color) {
+  for (int i = 0; i < radar::kHighlightRingPx; ++i) {
+    s_draw->drawCircle(cx, cy, r + i, color);
+  }
+}
+
+bool isEmergency(const services::adsb::Aircraft& plane) {
+  return (plane.flags & services::adsb::kFlagEmergency) != 0;
+}
+
+/** Emergencies alternate red and white about twice a second. */
+uint16_t emergencyFlashColor(bool flash_on) {
+  return flash_on ? radar::kColorAircraft : radar::kColorLabel;
+}
+
+// ---------------------------------------------------------------------------
+// Trails: the last minute of fetched fixes per aircraft (keyed by ICAO
+// address), drawn as a line that fades with age.
+// ---------------------------------------------------------------------------
+
+struct Trail {
+  uint32_t icao = 0;  // 0 = free slot
+  unsigned long seen_ms = 0;
+  uint8_t head = 0;   // next write index
+  uint8_t count = 0;
+  float lat[radar::kTrailPoints];
+  float lon[radar::kTrailPoints];
+};
+
+Trail s_trails[services::adsb::kMaxAircraft];
+unsigned long s_trail_fetch_ms = 0;
+/** A trail is dropped once its aircraft has been missing this long. */
+constexpr unsigned long kTrailForgetMs = 30000;
+
+Trail* findTrail(uint32_t icao) {
+  for (Trail& t : s_trails) {
+    if (t.icao == icao) {
+      return &t;
+    }
+  }
+  return nullptr;
+}
+
+/** Append each aircraft's fix once per fetch (no-op between fetches). */
+void recordTrails(const services::adsb::Aircraft* planes, size_t n,
+                  unsigned long fetch_ms) {
+  if (fetch_ms == 0 || fetch_ms == s_trail_fetch_ms) {
+    return;
+  }
+  s_trail_fetch_ms = fetch_ms;
+
+  for (size_t i = 0; i < n; ++i) {
+    const services::adsb::Aircraft& p = planes[i];
+    if (p.icao == 0) {
+      continue;
+    }
+    Trail* t = findTrail(p.icao);
+    if (t == nullptr) {
+      // A free slot, else the trail whose aircraft was seen longest ago.
+      t = &s_trails[0];
+      for (Trail& cand : s_trails) {
+        if (cand.icao == 0) {
+          t = &cand;
+          break;
+        }
+        if (static_cast<long>(cand.seen_ms - t->seen_ms) < 0) {
+          t = &cand;
+        }
+      }
+      t->icao = p.icao;
+      t->head = 0;
+      t->count = 0;
+    }
+    t->seen_ms = fetch_ms;
+    if (t->count > 0) {
+      const int last = (t->head + radar::kTrailPoints - 1) % radar::kTrailPoints;
+      if (fabsf(t->lat[last] - p.lat) < 1e-5f && fabsf(t->lon[last] - p.lon) < 1e-5f) {
+        continue;  // no new position since the last fetch
+      }
+    }
+    t->lat[t->head] = p.lat;
+    t->lon[t->head] = p.lon;
+    t->head = static_cast<uint8_t>((t->head + 1) % radar::kTrailPoints);
+    if (t->count < radar::kTrailPoints) {
+      ++t->count;
+    }
+  }
+
+  for (Trail& t : s_trails) {
+    if (t.icao != 0 && static_cast<long>(fetch_ms - t.seen_ms) > static_cast<long>(kTrailForgetMs)) {
+      t.icao = 0;
+      t.count = 0;
+    }
+  }
+}
+
+/** fg over bg; alpha 0..256 is fg's weight. */
+uint16_t blend565(uint16_t fg, uint16_t bg, int alpha) {
+  const int inv = 256 - alpha;
+  const int r = (((fg >> 11) & 31) * alpha + ((bg >> 11) & 31) * inv) >> 8;
+  const int g = (((fg >> 5) & 63) * alpha + ((bg >> 5) & 63) * inv) >> 8;
+  const int b = ((fg & 31) * alpha + (bg & 31) * inv) >> 8;
+  return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+}
+
+void drawTrailSegment(int x0, int y0, int x1, int y1, uint16_t color) {
+  const bool in0 = isInsideOuterRing(x0, y0);
+  const bool in1 = isInsideOuterRing(x1, y1);
+  if (!in0 && !in1) {
+    return;
+  }
+  if (!in1) {
+    clipPointToOuterRing(x0, y0, &x1, &y1);
+  } else if (!in0) {
+    clipPointToOuterRing(x1, y1, &x0, &y0);
+  }
+  if (radar::kTrailLineHalfWidth > 0.0f) {
+    s_draw->drawWideLine(x0, y0, x1, y1, radar::kTrailLineHalfWidth, color);
+  } else {
+    s_draw->drawLine(x0, y0, x1, y1, color);
+  }
+}
+
+/** Oldest fix -> newest fix -> the aircraft's drawn (dead-reckoned) position. */
+void drawTrail(const Trail& t, int x, int y, uint16_t color) {
+  if (t.count == 0) {
+    return;
+  }
+  int px[radar::kTrailPoints + 1];
+  int py[radar::kTrailPoints + 1];
+  int m = 0;
+  for (int k = 0; k < t.count; ++k) {
+    const int idx = (t.head - t.count + k + 2 * radar::kTrailPoints) % radar::kTrailPoints;
+    latLonToScreen(t.lat[idx], t.lon[idx], &px[m], &py[m]);
+    ++m;
+  }
+  px[m] = x;
+  py[m] = y;
+  ++m;
+  for (int s = 0; s + 1 < m; ++s) {
+    // Oldest segment ~35% of the symbol color, newest ~90%.
+    const int alpha = 90 + (140 * (s + 1)) / (m - 1);
+    drawTrailSegment(px[s], py[s], px[s + 1], py[s + 1],
+                     blend565(color, radar::kColorBackground, alpha));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Text helpers shared by tags and the flight card
+// ---------------------------------------------------------------------------
+
 void applyTagStyle() {
   if (s_tag_use_vlw) {
     displayFontSetSmoothSize(*s_draw, s_tag_vlw_size);
@@ -426,26 +648,128 @@ void applyTagStyle() {
   }
 }
 
-int measureTagBlockWidth(const services::adsb::Aircraft& plane) {
-  applyTagStyle();
-  int max_w = 0;
-  if (plane.callsign[0] != '\0') {
-    const int w = s_draw->textWidth(plane.callsign);
-    if (w > max_w) {
-      max_w = w;
-    }
+/** Odd, so up/down arrows have a centered apex. */
+int arrowSizePx(int line_h) { return std::max(5, (line_h * 9 / 20) | 1); }
+
+int arrowSlotPx(int line_h) { return radar::kArrowGapPx + arrowSizePx(line_h); }
+
+/** Filled arrow in [left, left + size) on a text line: dir 1 up, -1 down, 2 right. */
+void drawArrow(int left, int line_top, int line_h, int dir, uint16_t color) {
+  const int s = arrowSizePx(line_h);
+  const int half = s / 2;
+  const int cy = line_top + line_h / 2 - 1;
+  if (dir == 1) {
+    s_draw->fillTriangle(left, cy + half, left + s - 1, cy + half, left + half,
+                         cy - half, color);
+  } else if (dir == -1) {
+    s_draw->fillTriangle(left, cy - half, left + s - 1, cy - half, left + half,
+                         cy + half, color);
+  } else if (dir == 2) {
+    s_draw->fillTriangle(left, cy - half, left, cy + half, left + s - 1, cy, color);
   }
-  if (plane.type[0] != '\0') {
-    const int w = s_draw->textWidth(plane.type);
-    if (w > max_w) {
-      max_w = w;
+}
+
+int8_t climbDirection(const services::adsb::Aircraft& plane) {
+  if (plane.vert_rate_fpm == services::adsb::kVertRateUnknown) {
+    return 0;
+  }
+  if (plane.vert_rate_fpm >= radar::kClimbArrowMinFpm) {
+    return 1;
+  }
+  if (plane.vert_rate_fpm <= -radar::kClimbArrowMinFpm) {
+    return -1;
+  }
+  return 0;
+}
+
+uint16_t callsignColor(const services::adsb::Aircraft& plane) {
+  return (plane.flags & services::adsb::kFlagMilitary) != 0 ? radar::kColorMilitary
+                                                            : radar::kColorLabel;
+}
+
+bool lookupRoute(const services::adsb::Aircraft& plane,
+                 services::routes::Route* route) {
+  return radar::option(radar::Option::kRoutes) &&
+         services::routes::find(plane.callsign, route);
+}
+
+// ---------------------------------------------------------------------------
+// Aircraft tags
+// ---------------------------------------------------------------------------
+
+constexpr int kTagMaxLines = 5;
+
+/** The lines of one aircraft's tag, built once per frame. */
+struct TagLines {
+  char text[kTagMaxLines][12];
+  uint16_t color[kTagMaxLines];
+  uint8_t count = 0;
+  int8_t arrow_line = -1;  // line followed by the climb/descent arrow
+  int8_t arrow_dir = 0;
+};
+
+void addTagLine(TagLines* t, const char* text, uint16_t color) {
+  if (text == nullptr || text[0] == '\0' || t->count >= kTagMaxLines) {
+    return;
+  }
+  strncpy(t->text[t->count], text, sizeof(t->text[0]) - 1);
+  t->text[t->count][sizeof(t->text[0]) - 1] = '\0';
+  t->color[t->count] = color;
+  ++t->count;
+}
+
+/** How much of a tag to show; crowded aircraft fall back to shorter tags. */
+enum class TagDetail : uint8_t { kFull, kShort, kCallsign };
+
+/**
+ * kFull:     [SQ7700] / callsign / type / altitude [arrow] / [route]
+ * kShort:    [SQ7700] / callsign / altitude [arrow]
+ * kCallsign: [SQ7700] / callsign
+ */
+void buildTagLines(const services::adsb::Aircraft& plane, bool flash_on,
+                   TagDetail detail, TagLines* t) {
+  t->count = 0;
+  t->arrow_line = -1;
+  t->arrow_dir = 0;
+  char buf[12];
+  if (isEmergency(plane)) {
+    if (services::adsb::isEmergencySquawk(plane.squawk)) {
+      snprintf(buf, sizeof(buf), "SQ%04u", static_cast<unsigned>(plane.squawk));
+    } else {
+      snprintf(buf, sizeof(buf), "EMERG");
     }
+    addTagLine(t, buf, emergencyFlashColor(flash_on));
+  }
+  addTagLine(t, plane.callsign, callsignColor(plane));
+  if (detail == TagDetail::kCallsign) {
+    return;
+  }
+  if (detail == TagDetail::kFull) {
+    addTagLine(t, plane.type, radar::kColorTagType);
   }
   if (plane.alt[0] != '\0') {
-    const int w = s_draw->textWidth(plane.alt);
-    if (w > max_w) {
-      max_w = w;
+    t->arrow_dir = climbDirection(plane);
+    if (t->arrow_dir != 0) {
+      t->arrow_line = static_cast<int8_t>(t->count);
     }
+    addTagLine(t, plane.alt, radar::kColorTagAltitude);
+  }
+  services::routes::Route route;
+  if (detail == TagDetail::kFull && lookupRoute(plane, &route)) {
+    snprintf(buf, sizeof(buf), "%s-%s", route.from, route.to);
+    addTagLine(t, buf, radar::kColorRunwayLabel);
+  }
+}
+
+int measureTagWidth(const TagLines& t, int line_h) {
+  applyTagStyle();
+  int max_w = 0;
+  for (int i = 0; i < t.count; ++i) {
+    int w = s_draw->textWidth(t.text[i]);
+    if (i == t.arrow_line) {
+      w += arrowSlotPx(line_h);
+    }
+    max_w = std::max(max_w, w);
   }
   return max_w;
 }
@@ -479,22 +803,18 @@ bool boxInsideDisc(const TagBox& b) {
   return true;
 }
 
-int symbolHalfPx() {
-  return radar::kAircraftNoseLenPx + radar::kAircraftTailHalfPx;
-}
-
 /** Tag block beside the symbol at (x, y), on the given side, shifted by dy.
  *  dy = 0 on the side facing the center is the original placement. */
-TagBox tagBoxAt(int x, int y, bool on_right, int dy, int block_w, int block_h) {
+TagBox tagBoxAt(int x, int y, int sym_half, bool on_right, int dy, int block_w,
+                int block_h) {
   TagBox box;
   box.on_right = on_right;
   if (on_right) {
-    box.left = std::min(x + symbolHalfPx() + radar::kAircraftLabelGapPx,
+    box.left = std::min(x + sym_half + radar::kAircraftLabelGapPx,
                         radar::kSize - block_w - 1);
     box.right = box.left + block_w;
   } else {
-    box.right = std::max(x - symbolHalfPx() - radar::kAircraftLabelGapPx,
-                         block_w + 1);
+    box.right = std::max(x - sym_half - radar::kAircraftLabelGapPx, block_w + 1);
     box.left = box.right - block_w;
   }
   box.top = std::max(1, std::min(y - block_h / 2 + dy, radar::kSize - block_h - 1));
@@ -502,36 +822,28 @@ TagBox tagBoxAt(int x, int y, bool on_right, int dy, int block_w, int block_h) {
   return box;
 }
 
-void drawAircraftTag(const TagBox& box, const services::adsb::Aircraft& plane) {
-  initTagLabelMetrics();
+void drawTag(const TagBox& box, const TagLines& t, int line_h) {
   applyTagStyle();
-
-  const int line_h = s_draw->fontHeight();
-  int ly = box.top;
-  int anchor_x = 0;
-  if (box.on_right) {
-    anchor_x = box.left;
-    s_draw->setTextDatum(textdatum_t::top_left);
-  } else {
-    anchor_x = box.right;
-    s_draw->setTextDatum(textdatum_t::top_right);
-  }
-
-  if (plane.callsign[0] != '\0') {
-    s_draw->setTextColor(radar::kColorLabel, radar::kColorBackground);
-    s_draw->drawString(plane.callsign, anchor_x, ly);
-  }
-  ly += line_h;
-
-  if (plane.type[0] != '\0') {
-    s_draw->setTextColor(radar::kColorTagType, radar::kColorBackground);
-    s_draw->drawString(plane.type, anchor_x, ly);
-  }
-  ly += line_h;
-
-  if (plane.alt[0] != '\0') {
-    s_draw->setTextColor(radar::kColorTagAltitude, radar::kColorBackground);
-    s_draw->drawString(plane.alt, anchor_x, ly);
+  for (int i = 0; i < t.count; ++i) {
+    const int ly = box.top + i * line_h;
+    const bool arrow = i == t.arrow_line;
+    s_draw->setTextColor(t.color[i], radar::kColorBackground);
+    if (box.on_right) {
+      s_draw->setTextDatum(textdatum_t::top_left);
+      s_draw->drawString(t.text[i], box.left, ly);
+      if (arrow) {
+        drawArrow(box.left + s_draw->textWidth(t.text[i]) + radar::kArrowGapPx, ly,
+                  line_h, t.arrow_dir, t.color[i]);
+      }
+    } else {
+      s_draw->setTextDatum(textdatum_t::top_right);
+      const int text_right = box.right - (arrow ? arrowSlotPx(line_h) : 0);
+      s_draw->drawString(t.text[i], text_right, ly);
+      if (arrow) {
+        drawArrow(box.right - arrowSizePx(line_h), ly, line_h, t.arrow_dir,
+                  t.color[i]);
+      }
+    }
   }
 }
 
@@ -540,6 +852,8 @@ struct AircraftDrawItem {
   int x = 0;
   int y = 0;
   int dist_sq = 0;
+  float dist_km = 0.0f;
+  SymbolShape shape;
 };
 
 struct BeyondDotDrawItem {
@@ -565,25 +879,29 @@ void sortDrawItemsFarFirst(AircraftDrawItem* items, size_t count) {
  * Tag placement with simple collision avoidance. Aircraft nearest the center
  * are placed first. Each tag starts at the original spot (beside the symbol,
  * toward the center); only if that box overlaps an already placed tag, another
- * aircraft symbol, an airport label or the range label does it try the other
- * side and vertical shifts of up to one tag height, keeping only boxes fully
- * visible on the round panel, and drawing a leader line to the aircraft. If
- * nothing fits, the original spot is used.
+ * aircraft symbol, an airport label, the range label or the flight card does
+ * it try the other side and vertical shifts, keeping only boxes fully visible
+ * on the round panel, and drawing a leader line to the aircraft. If nothing
+ * fits, the tag is shortened (callsign + altitude, then callsign alone) and
+ * tried again; if even that doesn't fit, the aircraft goes without a tag
+ * rather than printing over another one. Emergencies always get a tag. The
+ * flight card's aircraft has none: the card shows it.
  */
 void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
-                      const services::adsb::Aircraft* planes) {
+                      const services::adsb::Aircraft* planes, bool flash_on,
+                      const TagBox* card, size_t card_plane_index) {
   initTagLabelMetrics();
   applyTagStyle();
   const int line_h = s_draw->fontHeight();
-  const int block_h = line_h * 3;
-  const int sym = symbolHalfPx();
 
   // Static: rendering only runs on the loop task, and the C3 loop stack is 8 KB.
   static TagBox symbols[services::adsb::kMaxAircraft];
   static TagBox placed[services::adsb::kMaxAircraft];
   static bool has_tag[services::adsb::kMaxAircraft];
+  static TagLines tags[services::adsb::kMaxAircraft];
   for (size_t d = 0; d < count; ++d) {
     has_tag[d] = false;
+    const int sym = symbolHalfPx(items[d].shape);
     symbols[d].left = items[d].x - sym;
     symbols[d].right = items[d].x + sym;
     symbols[d].top = items[d].y - sym;
@@ -602,18 +920,20 @@ void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
     scale_label.bottom = radar::kCenterY + s_scale_label_h / 2 + pad_y;
   }
 
-  // Up to a full block (3 lines) up or down, so a tag can clear a neighbour's.
-  const int shifts[] = {0,          -line_h,     line_h,     -2 * line_h,
-                        2 * line_h, -3 * line_h, 3 * line_h};
-
   // items[] is sorted far-first; walk it backwards so near aircraft win.
   for (size_t n = count; n-- > 0;) {
     const auto& plane = planes[items[n].index];
-    const int block_w = measureTagBlockWidth(plane);
+    if (items[n].index == card_plane_index) {
+      continue;
+    }
+    const int sym = symbolHalfPx(items[n].shape);
     const bool toward_center = items[n].x < radar::kCenterX;
 
     auto collides = [&](const TagBox& box) {
       if (boxesOverlap(box, scale_label)) {
+        return true;
+      }
+      if (card != nullptr && boxesOverlap(box, *card)) {
         return true;
       }
       for (size_t a = 0; a < runway::airportLabelCount(); ++a) {
@@ -638,35 +958,53 @@ void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
       return false;
     };
 
-    const TagBox original =
-        tagBoxAt(items[n].x, items[n].y, toward_center, 0, block_w, block_h);
-    TagBox chosen = original;
-    if (collides(original)) {
-      bool found = false;
+    for (TagDetail detail :
+         {TagDetail::kFull, TagDetail::kShort, TagDetail::kCallsign}) {
+      buildTagLines(plane, flash_on, detail, &tags[n]);
+      const int block_w = measureTagWidth(tags[n], line_h);
+      const int block_h = line_h * tags[n].count;
+      // Up to two lines up or down, so a tag can clear a neighbour's.
+      const int shifts[] = {0, -line_h, line_h, -2 * line_h, 2 * line_h};
+
+      const TagBox original =
+          tagBoxAt(items[n].x, items[n].y, sym, toward_center, 0, block_w, block_h);
+      if (!collides(original)) {
+        placed[n] = original;
+        has_tag[n] = true;
+        break;
+      }
       for (bool side : {toward_center, !toward_center}) {
         for (int dy : shifts) {
           const TagBox cand =
-              tagBoxAt(items[n].x, items[n].y, side, dy, block_w, block_h);
+              tagBoxAt(items[n].x, items[n].y, sym, side, dy, block_w, block_h);
           if (boxInsideDisc(cand) && !collides(cand)) {
-            chosen = cand;
-            chosen.displaced = true;
-            found = true;
+            placed[n] = cand;
+            placed[n].displaced = dy != 0 || side != toward_center;
+            has_tag[n] = true;
             break;
           }
         }
-        if (found) {
+        if (has_tag[n]) {
           break;
         }
       }
+      if (has_tag[n]) {
+        break;
+      }
     }
-    placed[n] = chosen;
-    has_tag[n] = true;
+    if (!has_tag[n] && isEmergency(plane)) {
+      buildTagLines(plane, flash_on, TagDetail::kShort, &tags[n]);
+      placed[n] = tagBoxAt(items[n].x, items[n].y, sym, toward_center, 0,
+                           measureTagWidth(tags[n], line_h),
+                           line_h * tags[n].count);
+      has_tag[n] = true;
+    }
   }
 
   // Leader lines first so tag text is drawn over them.
   const uint16_t leader = s_draw->color565(150, 150, 150);
   for (size_t d = 0; d < count; ++d) {
-    if (!placed[d].displaced) {
+    if (!has_tag[d] || !placed[d].displaced) {
       continue;
     }
     const TagBox& b = placed[d];
@@ -675,7 +1013,9 @@ void placeAndDrawTags(const AircraftDrawItem* items, size_t count,
     s_draw->drawLine(items[d].x, items[d].y, ex, ey, leader);
   }
   for (size_t d = 0; d < count; ++d) {
-    drawAircraftTag(placed[d], planes[items[d].index]);
+    if (has_tag[d]) {
+      drawTag(placed[d], tags[d], line_h);
+    }
   }
 }
 
@@ -691,6 +1031,229 @@ void sortBeyondDotsFarFirst(BeyondDotDrawItem* items, size_t count) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Flight card: details for the nearest aircraft inside the first ring, or for
+// any aircraft squawking an emergency (anywhere in the fetch area).
+// ---------------------------------------------------------------------------
+
+/** One run of text or an arrow on a card line. */
+struct CardSeg {
+  const char* text = nullptr;  // nullptr: arrow
+  int8_t arrow = 0;            // 1 up, -1 down, 2 right
+  uint16_t color = 0;
+  int gap_after = 0;
+};
+
+struct CardLine {
+  CardSeg seg[4];
+  uint8_t n = 0;
+  /** Filled band behind the line (emergency header); 0 = none. */
+  bool band = false;
+  uint16_t band_color = 0;
+
+  void text(const char* t, uint16_t c, int gap) {
+    if (t != nullptr && t[0] != '\0' && n < 4) {
+      seg[n].text = t;
+      seg[n].arrow = 0;
+      seg[n].color = c;
+      seg[n].gap_after = gap;
+      ++n;
+    }
+  }
+  void arrow(int8_t dir, uint16_t c, int gap) {
+    if (dir != 0 && n < 4) {
+      seg[n].text = nullptr;
+      seg[n].arrow = dir;
+      seg[n].color = c;
+      seg[n].gap_after = gap;
+      ++n;
+    }
+  }
+};
+
+struct FlightCard {
+  bool visible = false;
+  TagBox box;
+  int line_h = 0;
+  CardLine lines[4];
+  uint8_t count = 0;
+  bool emergency = false;
+  // Text the segments point at.
+  char header[20];
+  char route_from[5];
+  char route_to[5];
+  char distance[12];
+  services::adsb::Aircraft plane;
+};
+
+FlightCard s_card;
+uint32_t s_card_icao = 0;
+
+int cardLineWidth(const CardLine& line, int line_h) {
+  int w = 0;
+  for (int i = 0; i < line.n; ++i) {
+    const CardSeg& s = line.seg[i];
+    w += s.text != nullptr ? s_draw->textWidth(s.text) : arrowSizePx(line_h);
+    if (i + 1 < line.n) {
+      w += s.gap_after;
+    }
+  }
+  return w;
+}
+
+void formatDistance(float km, char* out, size_t len) {
+  const bool miles = radar::useMiles();
+  const float v = miles ? km / 1.609344f : km;
+  const char* unit = miles ? "mi" : "km";
+  if (v < 10.0f) {
+    snprintf(out, len, "%.1f %s", v, unit);
+  } else {
+    snprintf(out, len, "%d %s", static_cast<int>(lroundf(v)), unit);
+  }
+}
+
+const char* emergencyMeaning(uint16_t squawk) {
+  switch (squawk) {
+    case 7500:
+      return "HIJACK";
+    case 7600:
+      return "NO RADIO";
+    default:
+      return "EMERGENCY";
+  }
+}
+
+/**
+ * Fill s_card for `plane` and size/position it. The card sits on the half of
+ * the screen away from the aircraft (plane_y < 0: aircraft off screen).
+ */
+void layoutFlightCard(const services::adsb::Aircraft& plane, float dist_km,
+                      int plane_y, bool flash_on) {
+  FlightCard& c = s_card;
+  c = FlightCard();
+  c.plane = plane;  // segments point into this copy
+  c.emergency = isEmergency(plane);
+  initTagLabelMetrics();
+  applyTagStyle();
+  c.line_h = s_draw->fontHeight();
+  const int space = s_draw->textWidth(" ");
+
+  if (c.emergency) {
+    if (services::adsb::isEmergencySquawk(plane.squawk)) {
+      snprintf(c.header, sizeof(c.header), "%04u %s",
+               static_cast<unsigned>(plane.squawk), emergencyMeaning(plane.squawk));
+    } else {
+      snprintf(c.header, sizeof(c.header), "EMERGENCY");
+    }
+    CardLine& h = c.lines[c.count++];
+    h.band = true;
+    h.band_color = emergencyFlashColor(flash_on);
+    h.text(c.header, flash_on ? radar::kColorLabel : radar::kColorAircraft, 0);
+  }
+
+  CardLine& id = c.lines[c.count++];
+  id.text(c.plane.callsign, callsignColor(plane), space * 2);
+  id.text(c.plane.type, radar::kColorTagType, 0);
+
+  services::routes::Route route;
+  if (lookupRoute(plane, &route)) {
+    memcpy(c.route_from, route.from, sizeof(c.route_from));
+    memcpy(c.route_to, route.to, sizeof(c.route_to));
+    CardLine& r = c.lines[c.count++];
+    r.text(c.route_from, radar::kColorRunwayLabel, radar::kArrowGapPx + space / 2);
+    r.arrow(2, radar::kColorRunwayLabel, radar::kArrowGapPx + space / 2);
+    r.text(c.route_to, radar::kColorRunwayLabel, 0);
+  }
+
+  formatDistance(dist_km, c.distance, sizeof(c.distance));
+  CardLine& info = c.lines[c.count++];
+  const int8_t climb = climbDirection(plane);
+  info.text(c.plane.alt, radar::kColorTagAltitude,
+            climb != 0 ? radar::kArrowGapPx : space * 2);
+  info.arrow(climb, radar::kColorTagAltitude, space * 2);
+  info.text(c.distance, radar::kColorLabel, 0);
+
+  int text_w = 0;
+  for (int i = 0; i < c.count; ++i) {
+    text_w = std::max(text_w, cardLineWidth(c.lines[i], c.line_h));
+  }
+  const int w = text_w + 2 * radar::kCardPadXPx;
+  const int h = c.count * c.line_h + 2 * radar::kCardPadYPx;
+  const bool on_top = plane_y > radar::kCenterY;
+
+  TagBox& b = c.box;
+  b.left = radar::kCenterX - w / 2;
+  b.right = b.left + w;
+  if (on_top) {
+    b.top = radar::kCardEdgeInsetPx;
+    b.bottom = b.top + h;
+  } else {
+    b.bottom = radar::kSize - radar::kCardEdgeInsetPx;
+    b.top = b.bottom - h;
+  }
+  // Slide toward the center until the corners clear the round edge.
+  for (int step = 0; step < radar::kSize / 4 && !boxInsideDisc(b); ++step) {
+    const int dy = on_top ? 1 : -1;
+    b.top += dy;
+    b.bottom += dy;
+  }
+  c.visible = true;
+}
+
+void drawFlightCard() {
+  const FlightCard& c = s_card;
+  if (!c.visible) {
+    return;
+  }
+  const TagBox& b = c.box;
+  const int w = b.right - b.left;
+  const int h = b.bottom - b.top;
+  const uint16_t border =
+      c.emergency ? radar::kColorAircraft : radar::kColorCardBorder;
+  s_draw->fillRoundRect(b.left, b.top, w, h, radar::kCardRadiusPx,
+                        radar::kColorBackground);
+
+  applyTagStyle();
+  s_draw->setTextDatum(textdatum_t::top_left);
+  int ly = b.top + radar::kCardPadYPx;
+  for (int i = 0; i < c.count; ++i) {
+    const CardLine& line = c.lines[i];
+    uint16_t text_bg = radar::kColorBackground;
+    if (line.band) {
+      // Header band across the card's top, under the rounded corners.
+      const int band_top = (i == 0) ? b.top : ly;
+      const int band_h = (i == 0) ? ly + c.line_h - b.top : c.line_h;
+      s_draw->fillRoundRect(b.left, band_top, w, band_h + radar::kCardRadiusPx,
+                            radar::kCardRadiusPx, line.band_color);
+      s_draw->fillRect(b.left, ly + c.line_h, w, radar::kCardRadiusPx,
+                       radar::kColorBackground);
+      text_bg = line.band_color;
+    }
+    int x = radar::kCenterX - cardLineWidth(line, c.line_h) / 2;
+    for (int k = 0; k < line.n; ++k) {
+      const CardSeg& s = line.seg[k];
+      if (s.text != nullptr) {
+        s_draw->setTextColor(s.color, text_bg);
+        s_draw->drawString(s.text, x, ly);
+        x += s_draw->textWidth(s.text);
+      } else {
+        drawArrow(x, ly, c.line_h, s.arrow, s.color);
+        x += arrowSizePx(c.line_h);
+      }
+      x += s.gap_after;
+    }
+    ly += c.line_h;
+  }
+  for (int i = 0; i < radar::kHighlightRingPx; ++i) {
+    s_draw->drawRoundRect(b.left + i, b.top + i, w - 2 * i, h - 2 * i,
+                          radar::kCardRadiusPx, border);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Frame
+// ---------------------------------------------------------------------------
+
 void drawAircraft() {
   initLabelMetrics();
 
@@ -700,10 +1263,20 @@ void drawAircraft() {
   const size_t n = services::adsb::snapshotAircraft(
       planes, services::adsb::kMaxAircraft, &base_ms);
 
-  AircraftDrawItem items[services::adsb::kMaxAircraft];
-  BeyondDotDrawItem dots[services::adsb::kMaxAircraft];
+  // Recorded even with trails off, so turning them on shows history at once.
+  recordTrails(planes, n, base_ms);
+  const bool flash_on = (millis() / 500) % 2 == 0;
+
+  // Static, like planes[]: the C3 loop task has an 8 KB stack.
+  static AircraftDrawItem items[services::adsb::kMaxAircraft];
+  static BeyondDotDrawItem dots[services::adsb::kMaxAircraft];
   size_t draw_count = 0;
   size_t dot_count = 0;
+
+  // Nearest emergency anywhere in the fetch area.
+  int emergency_index = -1;
+  float emergency_km = 0.0f;
+  int emergency_y = -1;
 
   for (size_t i = 0; i < n; ++i) {
     // Dead-reckoned position for smooth motion between fetches.
@@ -716,15 +1289,28 @@ void drawAircraft() {
     float dist_km = 0.0f;
     offsetKmFromCenter(lat, lon, &dx_km, &dy_km, &dist_km);
 
-    if (isInsideOuterRingKm(dist_km)) {
-      int x = 0;
-      int y = 0;
+    const bool inside = isInsideOuterRingKm(dist_km);
+    int x = 0;
+    int y = 0;
+    if (inside) {
       latLonToScreen(lat, lon, &x, &y);
-      items[draw_count].index = i;
-      items[draw_count].x = x;
-      items[draw_count].y = y;
-      items[draw_count].dist_sq = distSqFromCenter(x, y);
-      ++draw_count;
+    }
+
+    if (isEmergency(planes[i]) &&
+        (emergency_index < 0 || dist_km < emergency_km)) {
+      emergency_index = static_cast<int>(i);
+      emergency_km = dist_km;
+      emergency_y = inside ? y : -1;
+    }
+
+    if (inside) {
+      AircraftDrawItem& item = items[draw_count++];
+      item.index = i;
+      item.x = x;
+      item.y = y;
+      item.dist_sq = distSqFromCenter(x, y);
+      item.dist_km = dist_km;
+      item.shape = symbolShape(planes[i]);
       continue;
     }
 
@@ -736,13 +1322,67 @@ void drawAircraft() {
     dots[dot_count].x = dot_x;
     dots[dot_count].y = dot_y;
     dots[dot_count].dist_sq = distSqFromCenter(dot_x, dot_y);
-    dots[dot_count].color = aircraftColor(planes[i]);
+    dots[dot_count].color = isEmergency(planes[i]) ? emergencyFlashColor(flash_on)
+                                                   : aircraftColor(planes[i]);
     ++dot_count;
   }
+
+  // Which aircraft gets the flight card: an emergency, else the nearest inside
+  // the first ring. The current pick is kept while it stays near that ring, so
+  // two close aircraft don't make the card flicker between them.
+  s_card.visible = false;
+  int card_item = -1;
+  if (radar::option(radar::Option::kFlightCard)) {
+    if (emergency_index >= 0) {
+      layoutFlightCard(planes[emergency_index], emergency_km, emergency_y, flash_on);
+      for (size_t d = 0; d < draw_count; ++d) {
+        if (items[d].index == static_cast<size_t>(emergency_index)) {
+          card_item = static_cast<int>(d);
+        }
+      }
+    } else {
+      const float ring1_km = radar::rangeCurrent().outer_km / radar::kRingCount;
+      for (size_t d = 0; d < draw_count; ++d) {
+        const auto& p = planes[items[d].index];
+        if (s_card_icao != 0 && p.icao == s_card_icao &&
+            items[d].dist_km <= ring1_km * 1.15f) {
+          card_item = static_cast<int>(d);
+          break;
+        }
+      }
+      if (card_item < 0) {
+        for (size_t d = 0; d < draw_count; ++d) {
+          if (items[d].dist_km <= ring1_km &&
+              (card_item < 0 || items[d].dist_km < items[card_item].dist_km)) {
+            card_item = static_cast<int>(d);
+          }
+        }
+      }
+      if (card_item >= 0) {
+        const AircraftDrawItem& it = items[card_item];
+        layoutFlightCard(planes[it.index], it.dist_km, it.y, flash_on);
+      }
+    }
+  }
+  s_card_icao = s_card.visible ? s_card.plane.icao : 0;
 
   sortBeyondDotsFarFirst(dots, dot_count);
   for (size_t d = 0; d < dot_count; ++d) {
     drawBeyondRingDot(dots[d].x, dots[d].y, dots[d].color);
+  }
+
+  // The card's aircraft: remember it across the sort below.
+  const uint32_t card_icao = card_item >= 0 ? planes[items[card_item].index].icao : 0;
+  const size_t card_index = card_item >= 0 ? items[card_item].index : SIZE_MAX;
+
+  if (radar::option(radar::Option::kTrails)) {
+    for (size_t d = 0; d < draw_count; ++d) {
+      const auto& p = planes[items[d].index];
+      const Trail* t = p.icao != 0 ? findTrail(p.icao) : nullptr;
+      if (t != nullptr) {
+        drawTrail(*t, items[d].x, items[d].y, aircraftColor(p));
+      }
+    }
   }
 
   sortDrawItemsFarFirst(items, draw_count);
@@ -750,11 +1390,22 @@ void drawAircraft() {
     const size_t i = items[d].index;
     const int x = items[d].x;
     const int y = items[d].y;
+    const SymbolShape& shape = items[d].shape;
+    const bool emergency = isEmergency(planes[i]);
+    const uint16_t color =
+        emergency ? emergencyFlashColor(flash_on) : aircraftColor(planes[i]);
     drawSpeedVector(x, y, planes[i].nose_deg, planes[i].track_deg,
-                    planes[i].gs_knots, radar::kColorTrackVector);
-    drawHeadingTriangle(x, y, planes[i].nose_deg, aircraftColor(planes[i]));
+                    planes[i].gs_knots, shape, radar::kColorTrackVector);
+    drawAircraftSymbol(x, y, planes[i].nose_deg, shape, color);
+    if (emergency) {
+      drawRing(x, y, shape.nose + 3, radar::kColorAircraft);
+    } else if (i == card_index && planes[i].icao == card_icao) {
+      drawRing(x, y, shape.nose + 3, radar::kColorLabel);
+    }
   }
-  placeAndDrawTags(items, draw_count, planes);
+  placeAndDrawTags(items, draw_count, planes, flash_on,
+                   s_card.visible ? &s_card.box : nullptr, card_index);
+  drawFlightCard();
 }
 
 void applyCardinalStyle() {

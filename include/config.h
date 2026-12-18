@@ -136,6 +136,11 @@ constexpr double kDefaultRadarLon = 4.9041;
 
 /** Poll adsb.fi (API public limit: 1 req/s). */
 constexpr unsigned long kAdsbFetchIntervalMs = 5000;
+
+/** Route lookups (adsbdb.com) per fetch cycle, nearest aircraft first. */
+constexpr size_t kRouteLookupsPerCycle = 3;
+/** No lookup starts later than this into the wait between fetches (ms). */
+constexpr unsigned long kRouteLookupWindowMs = 3000;
 /** Redraw cadence; aircraft are dead-reckoned along their track/speed so motion
  *  is smooth. ~4 Hz = 250 ms (panel scanout caps at ~24 Hz; the full-frame
  *  recompose+present is the practical limit ~10-15 Hz). */

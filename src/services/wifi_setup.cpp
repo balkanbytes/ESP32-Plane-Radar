@@ -112,6 +112,23 @@ WiFiManagerParameter s_param_altcolors("alt_colors",
                                        "Color aircraft by altitude", "T", 2,
                                        s_altcolors_checkbox_attrs, WFM_LABEL_AFTER);
 
+/** One checkbox per ui::radar::Option, in enum order. */
+char s_option_attrs[][32] = {"type=\"checkbox\"", "type=\"checkbox\"",
+                             "type=\"checkbox\""};
+WiFiManagerParameter s_option_params[] = {
+    WiFiManagerParameter("opt_trails", "Show aircraft trails", "T", 2,
+                         s_option_attrs[0], WFM_LABEL_AFTER),
+    WiFiManagerParameter("opt_card", "Show a flight card for the nearest aircraft",
+                         "T", 2, s_option_attrs[1], WFM_LABEL_AFTER),
+    WiFiManagerParameter("opt_routes", "Look up routes (adsbdb.com)", "T", 2,
+                         s_option_attrs[2], WFM_LABEL_AFTER),
+};
+constexpr size_t kOptionCount = static_cast<size_t>(ui::radar::Option::kCount);
+static_assert(sizeof(s_option_params) / sizeof(s_option_params[0]) == kOptionCount,
+              "one checkbox per display option");
+static_assert(sizeof(s_option_attrs) / sizeof(s_option_attrs[0]) == kOptionCount,
+              "one attribute buffer per display option");
+
 /** "Setup" button: settings only, saved without touching the Wi-Fi connection. */
 constexpr char kSetupMenuHtml[] =
     "<form action='/param' method='get'><button>Setup (location, range, "
@@ -160,6 +177,11 @@ void refreshPortalParamValues() {
   snprintf(s_altcolors_checkbox_attrs, sizeof(s_altcolors_checkbox_attrs),
            "type=\"checkbox\"%s", ui::radar::useAltitudeColors() ? " checked" : "");
   s_param_altcolors.setValue("T", 2);
+  for (size_t i = 0; i < kOptionCount; ++i) {
+    snprintf(s_option_attrs[i], sizeof(s_option_attrs[i]), "type=\"checkbox\"%s",
+             ui::radar::option(static_cast<ui::radar::Option>(i)) ? " checked" : "");
+    s_option_params[i].setValue("T", 2);
+  }
 }
 
 void onPortalParamsSaved() {
@@ -170,6 +192,10 @@ void onPortalParamsSaved() {
   ui::radar::saveMilesFromPortal(s_param_miles.getValue());
   ui::radar::saveRunwaysFromPortal(s_param_runways.getValue());
   ui::radar::saveAltitudeColorsFromPortal(s_param_altcolors.getValue());
+  for (size_t i = 0; i < kOptionCount; ++i) {
+    ui::radar::saveOptionFromPortal(static_cast<ui::radar::Option>(i),
+                                    s_option_params[i].getValue());
+  }
 
   refreshPortalParamValues();
 }
@@ -183,6 +209,9 @@ void attachPortalParams(WiFiManager& wm) {
   wm.addParameter(&s_param_miles);
   wm.addParameter(&s_param_runways);
   wm.addParameter(&s_param_altcolors);
+  for (WiFiManagerParameter& p : s_option_params) {
+    wm.addParameter(&p);
+  }
   wm.setSaveParamsCallback(onPortalParamsSaved);
   // Keep the settings on the Wi-Fi page for first-time setup ("custom" does not
   // move them off it the way the "param" menu id does), and add a Setup button

@@ -44,6 +44,19 @@ constexpr int kAircraftInsideRingInsetPx =
 constexpr int kBeyondRingDotRadiusPx = 7;
 constexpr int kBeyondRingScreenMarginPx = 4;
 constexpr int kAircraftTagLabelHeightPx = 23;
+/** Trail stroke (drawWideLine half-width). */
+constexpr float kTrailLineHalfWidth = 1.0f;
+/** Helicopter rotor stroke (drawWideLine half-width). */
+constexpr float kRotorLineHalfWidth = 1.25f;
+/** Flight card: gap from the panel edge, inner padding, corner radius (px). */
+constexpr int kCardEdgeInsetPx = 50;
+constexpr int kCardPadXPx = 10;
+constexpr int kCardPadYPx = 5;
+constexpr int kCardRadiusPx = 10;
+/** Space between text and a climb/descent or route arrow (px). */
+constexpr int kArrowGapPx = 4;
+/** Highlight ring stroke count (px) around the card's aircraft. */
+constexpr int kHighlightRingPx = 2;
 
 #else  // 240×240 layout (C3 Super Mini + GC9A01)
 
@@ -105,6 +118,19 @@ constexpr int kBeyondRingDotRadiusPx = 4;
 constexpr int kBeyondRingScreenMarginPx = 2;
 /** Target cap height (px) for aircraft tags (bold, slightly above scale label). */
 constexpr int kAircraftTagLabelHeightPx = 13;
+/** Trail stroke: 0 = 1 px drawLine. */
+constexpr float kTrailLineHalfWidth = 0.0f;
+/** Helicopter rotor stroke (drawWideLine half-width). */
+constexpr float kRotorLineHalfWidth = 0.75f;
+/** Flight card: gap from the panel edge, inner padding, corner radius (px). */
+constexpr int kCardEdgeInsetPx = 25;
+constexpr int kCardPadXPx = 5;
+constexpr int kCardPadYPx = 2;
+constexpr int kCardRadiusPx = 5;
+/** Space between text and a climb/descent or route arrow (px). */
+constexpr int kArrowGapPx = 2;
+/** Highlight ring stroke count (px) around the card's aircraft. */
+constexpr int kHighlightRingPx = 1;
 
 #endif  // BOARD_CROWPANEL21
 
@@ -150,6 +176,19 @@ constexpr uint8_t kRunwayLabelR = 110;
 constexpr uint8_t kRunwayLabelG = 210;
 constexpr uint8_t kRunwayLabelB = 230;
 
+/** Fixes kept per aircraft trail (one per fetch: 12 x 5 s = 1 minute). */
+constexpr int kTrailPoints = 12;
+/** Climb/descent arrow when |vertical rate| is at least this (ft/min). */
+constexpr int kClimbArrowMinFpm = 300;
+/** Military callsign color. R == B, so it reads the same on R/B-swapped panels. */
+constexpr uint8_t kMilitaryR = 255;
+constexpr uint8_t kMilitaryG = 140;
+constexpr uint8_t kMilitaryB = 255;
+/** Flight card border (neutral gray). */
+constexpr uint8_t kCardBorderR = 150;
+constexpr uint8_t kCardBorderG = 150;
+constexpr uint8_t kCardBorderB = 150;
+
 extern uint16_t kColorBackground;
 extern uint16_t kColorGrid;
 extern uint16_t kColorLabel;
@@ -162,5 +201,7 @@ extern uint16_t kColorTagType;
 extern uint16_t kColorTagAltitude;
 extern uint16_t kColorRunway;
 extern uint16_t kColorRunwayLabel;
+extern uint16_t kColorMilitary;
+extern uint16_t kColorCardBorder;
 
 }  // namespace ui::radar

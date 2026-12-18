@@ -11,6 +11,7 @@
 #include "hardware/crowpanel21_io.h"
 #endif
 #include "services/adsb_client.h"
+#include "services/flight_routes.h"
 #include "services/radar_location.h"
 #include "services/wifi_setup.h"
 #include "ui/radar_display.h"
@@ -76,14 +77,33 @@ void handleBootButton() {
 // keeping it off the main loop lets the radar keep redrawing (dead-reckoned) at
 // 4 Hz throughout. The task publishes into the shared aircraft buffer under a
 // lock; the render loop reads a snapshot.
+//
+// Route lookups (adsbdb.com) use the wait between fetches: a few per cycle,
+// none started late in the wait, so the adsb.fi cadence stays the same.
 void adsbFetchTask(void*) {
   for (;;) {
+    bool fetched = false;
     if (WiFi.status() == WL_CONNECTED) {
-      services::adsb::fetchUpdate(services::location::lat(),
-                                  services::location::lon(),
-                                  ui::radar::fetchRadiusKm());
+      fetched = services::adsb::fetchUpdate(services::location::lat(),
+                                            services::location::lon(),
+                                            ui::radar::fetchRadiusKm());
     }
-    vTaskDelay(pdMS_TO_TICKS(config::kAdsbFetchIntervalMs));
+    const unsigned long wait_start = millis();
+
+    if (fetched && ui::radar::option(ui::radar::Option::kRoutes)) {
+      // This task is the list's only writer, so it can read it without a copy.
+      services::routes::lookupPending(
+          services::adsb::aircraftList(), services::adsb::aircraftCount(),
+          services::location::lat(), services::location::lon(),
+          config::kRouteLookupsPerCycle,
+          wait_start + config::kRouteLookupWindowMs);
+    }
+
+    const unsigned long spent = millis() - wait_start;
+    const unsigned long wait = config::kAdsbFetchIntervalMs > spent
+                                   ? config::kAdsbFetchIntervalMs - spent
+                                   : 0;
+    vTaskDelay(pdMS_TO_TICKS(wait));
   }
 }
 
@@ -103,6 +123,7 @@ void setup() {
   services::location::init();
   ui::radar::rangeInit();
   services::adsb::init();
+  services::routes::init();
 
   if (wifiSetupConnect()) {
     showRadarIfConnected();

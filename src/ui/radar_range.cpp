@@ -17,6 +17,23 @@ constexpr char kPrefsRangeKey[] = "rangeIdx";
 constexpr char kPrefsMilesKey[] = "useMiles";
 constexpr char kPrefsRunwaysKey[] = "showRwys";
 constexpr char kPrefsAltColorsKey[] = "altColors";
+
+struct OptionPref {
+  const char* key;
+  const char* name;
+  bool default_on;
+  bool value;
+};
+
+// Indexed by Option.
+OptionPref s_options[] = {
+    {"trails", "Trails", true, true},
+    {"infoCard", "Flight card", true, true},
+    {"routes", "Route lookup", true, true},
+};
+static_assert(sizeof(s_options) / sizeof(s_options[0]) ==
+                  static_cast<size_t>(Option::kCount),
+              "one OptionPref per Option");
 constexpr uint8_t kDefaultRangeIndex = 1;  // 10 km ring
 constexpr float kKmPerMile = 1.609344f;
 
@@ -82,6 +99,9 @@ void rangeInit() {
   s_use_miles = s_prefs.getBool(kPrefsMilesKey, false);
   s_show_runways = s_prefs.getBool(kPrefsRunwaysKey, true);
   s_altitude_colors = s_prefs.getBool(kPrefsAltColorsKey, true);
+  for (OptionPref& o : s_options) {
+    o.value = s_prefs.getBool(o.key, o.default_on);
+  }
   s_prefs.end();
 }
 
@@ -168,6 +188,20 @@ void saveRunwaysFromPortal(const char* checkbox_value) {
   Serial.printf("Runway overlay: %s\n", s_show_runways ? "on" : "off");
 }
 
+bool option(Option which) {
+  return s_options[static_cast<size_t>(which)].value;
+}
+
+void saveOptionFromPortal(Option which, const char* checkbox_value) {
+  OptionPref& o = s_options[static_cast<size_t>(which)];
+  o.value = portalCheckboxChecked(checkbox_value);
+  if (s_prefs.begin(kPrefsNamespace, false)) {
+    s_prefs.putBool(o.key, o.value);
+    s_prefs.end();
+  }
+  Serial.printf("%s: %s\n", o.name, o.value ? "on" : "off");
+}
+
 void formatRing3Label(char* buf, size_t len, float ring3_km, bool use_miles) {
   if (use_miles) {
     const int mi = static_cast<int>(lroundf(ring3_km / kKmPerMile));
@@ -186,10 +220,16 @@ void unitsReset() {
   s_use_miles = false;
   s_show_runways = true;
   s_altitude_colors = true;
+  for (OptionPref& o : s_options) {
+    o.value = o.default_on;
+  }
   if (s_prefs.begin(kPrefsNamespace, false)) {
     s_prefs.remove(kPrefsMilesKey);
     s_prefs.remove(kPrefsRunwaysKey);
     s_prefs.remove(kPrefsAltColorsKey);
+    for (const OptionPref& o : s_options) {
+      s_prefs.remove(o.key);
+    }
     s_prefs.end();
   }
 }

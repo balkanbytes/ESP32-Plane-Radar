@@ -22,9 +22,45 @@ struct Aircraft {
   char alt[12];
   /** Barometric (else geometric) altitude in feet; kAltitudeUnknown if absent. */
   int32_t alt_ft;
+  /** 24-bit ICAO address from "hex"; kIcaoNonIcaoBit set for "~" (TIS-B)
+   *  addresses. 0 when absent. Stable per airframe: trails key on it. */
+  uint32_t icao;
+  /** Vertical rate in ft/min (baro_rate, else geom_rate); kVertRateUnknown if absent. */
+  int16_t vert_rate_fpm;
+  /** Transponder code as its four octal digits read as decimal (7700); 0 if absent. */
+  uint16_t squawk;
+  /** Emitter category packed as (letter - 'A' + 1) << 4 | digit: A1 = 0x11,
+   *  A5 = 0x15, A7 = 0x17. 0 when absent. */
+  uint8_t category;
+  /** kFlagMilitary | kFlagEmergency. */
+  uint8_t flags;
 };
 
 constexpr int32_t kAltitudeUnknown = INT32_MIN;
+constexpr int16_t kVertRateUnknown = INT16_MIN;
+constexpr uint32_t kIcaoNonIcaoBit = 1u << 24;
+
+constexpr uint8_t kFlagMilitary = 1 << 0;
+/** Squawk 7500/7600/7700, or an ADS-B emergency status other than lifeguard. */
+constexpr uint8_t kFlagEmergency = 1 << 1;
+
+constexpr uint8_t kCategoryLight = 0x11;      // A1: < 15,500 lb
+constexpr uint8_t kCategorySmall = 0x12;      // A2: 15,500 - 75,000 lb
+constexpr uint8_t kCategoryHeavy = 0x15;      // A5: > 300,000 lb
+constexpr uint8_t kCategoryRotorcraft = 0x17; // A7
+constexpr uint8_t kCategoryGlider = 0x21;     // B1
+constexpr uint8_t kCategoryLighterThanAir = 0x22;  // B2: balloons, blimps
+
+/** "A1" -> 0x11; anything else -> 0. */
+uint8_t packCategory(const char* text);
+/** "7700" -> 7700; anything that isn't four octal digits -> 0. */
+uint16_t parseSquawk(const char* text);
+/** "a1b2c3" -> 0xA1B2C3, "~1234ab" -> 0x1234AB | kIcaoNonIcaoBit; else 0. */
+uint32_t parseIcaoHex(const char* text);
+/** True for 7500, 7600 and 7700. */
+bool isEmergencySquawk(uint16_t squawk);
+/** ADS-B "emergency" status string that counts as an emergency. */
+bool isEmergencyStatus(const char* status);
 
 constexpr size_t kMaxAircraft = 64;
 

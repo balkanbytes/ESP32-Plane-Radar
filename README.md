@@ -33,7 +33,7 @@ During setup you can also hold BOOT at power-on to force a credential reset (sam
 **Reconfigure anytime** (after the device is on your network):
 
 1. Open **`http://plane-radar.local`** or **`http://<device-ip>`** (e.g. from your router or serial log at boot)
-2. Tap **Setup (location, range, display)** to change location, range, units, runways or altitude colors and save — the Wi‑Fi connection is left alone. **Configure WiFi** has the same fields plus Wi‑Fi, and reconnects on save.
+2. Tap **Setup (location, range, display)** to change location, range, units, runways, altitude colors, trails, the flight card or route lookups and save — the Wi‑Fi connection is left alone. **Configure WiFi** has the same fields plus Wi‑Fi, and reconnects on save.
 
 The same portal runs on the setup AP and on the device’s LAN IP while connected to Wi‑Fi. mDNS hostname is `plane-radar` → **plane-radar.local** (`kPortalHostname` in `config.h`). Some clients resolve `.local` slowly; use the IP if needed.
 
@@ -46,6 +46,9 @@ The same portal runs on the setup AP and on the device’s LAN IP while connecte
 | **Display distances in miles** | Ring scale label in **mi** instead of **km** (e.g. `6mi` vs `10km`) |
 | **Show airport runways** | Major-airport runway overlay on the radar (off to hide) |
 | **Color aircraft by altitude** | Symbol color by altitude band (see below); off = all red |
+| **Show aircraft trails** | Fading track of the last minute behind each aircraft |
+| **Show a flight card for the nearest aircraft** | Details card for the closest aircraft inside the first ring, and for any emergency |
+| **Look up routes (adsbdb.com)** | Origin and destination airports for airline flights (see *Routes* below) |
 
 After a reset, the device reboots and shows the setup screen immediately (no “Connecting” loop on stale credentials).
 
@@ -78,10 +81,16 @@ Preset and miles/km choice persist across reboot (`planeradar` NVS namespace).
 
 ### Aircraft
 
-- **Inside the outer ring** — red heading triangle, magenta speed vector (clipped at the ring), callsign / type / altitude tags
+- **Inside the outer ring** — heading triangle, magenta speed vector (clipped at the ring), callsign / type / altitude / route tags
+- **Symbol by aircraft category** (from the ADS-B emitter category) — light aircraft (A1, plus gliders and balloons) are drawn at 70% size, small jets and turboprops (A2) at 85%, heavies (A5: 767, 777, A330 and up) at 125%; helicopters (A7) get a dot with a rotor **X**
+- **Trails** (portal toggle) — the fixes from the last minute (one per fetch) joined into a line in the symbol's color, fading with age
+- **Climb / descent** — a small ▲ or ▼ after the altitude when the vertical rate is 300 ft/min or more
+- **Military** (adsb.fi database flag) — callsign in pink instead of white
+- **Emergencies** — squawk 7500 / 7600 / 7700 or an ADS-B emergency status (not *lifeguard*): the symbol (or rim dot) flashes red/white with a red ring, the tag starts with `SQ7700`, and the flight card switches to that aircraft with a header such as `7700 EMERGENCY` / `7600 NO RADIO` / `7500 HIJACK`, wherever it is in the fetch area
 - **Outside the ring** (still within ADS-B fetch) — small **dot on the screen rim** at the correct bearing (direction cue; not distance-accurate past the ring)
 - **Altitude colors** (portal toggle, on by default) — triangle and rim dot are **red** below 5,000 ft (traffic you can usually see), **green** from 5,000 to 17,999 ft, **white** at 18,000 ft and above (cruise). Green and white have equal red and blue, so they look the same on panels that swap R/B
-- **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**. A tag that would cover another tag, another aircraft, an airport label or the range label moves to the nearest free spot that is still on screen (other side, or up to one tag height up/down) and gets a thin grey leader line to its aircraft
+- **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**. A tag that would cover another tag, another aircraft, an airport label, the range label or the flight card moves to the nearest free spot that is still on screen (other side, or up to two lines up/down) and gets a thin grey leader line to its aircraft. If there's no room, the tag is shortened to callsign + altitude, then to the callsign, and in a crowd an aircraft can end up with no tag rather than one printed over another (emergencies always keep theirs). Nearest aircraft are placed first
+- **Flight card** (portal toggle) — when an aircraft is inside the **first ring** (a quarter of the outer radius: about 8 km / 5 mi at the 25 km setting), a card on the opposite half of the screen shows its callsign, type, route, altitude with climb/descent arrow, and distance; the aircraft gets a white ring and no tag of its own. The card stays on the same aircraft while it remains near the ring so two close aircraft don't make it flicker
 
 As range decreases (or aircraft approach), targets move inward; beyond-ring dots become full symbols when they cross the outer ring.
 
@@ -91,6 +100,16 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 - Fetch radius: `ui::radar::fetchRadiusKm()` — scales with the active preset to roughly the screen edge (so rim dots have data)
 - Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
 - Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
+- The serial log prints the aircraft count, free heap and the fetch task's spare stack after each fetch
+
+### Routes
+
+- Source: [adsbdb.com](https://www.adsbdb.com) `https://api.adsbdb.com/v0/callsign/<CALLSIGN>`; the flight route data is the work of David Taylor (Edinburgh) and Jim Mason (Glasgow)
+- Only airline-style callsigns are looked up (three letters then a digit: `JBU1234`, `DAL5`); registrations such as `N123AB` have no routes
+- Runs on the ADS-B task in the wait between fetches: up to `kRouteLookupsPerCycle` (3) per cycle, nearest aircraft first, none started more than `kRouteLookupWindowMs` (3 s) into the wait, so the adsb.fi cadence doesn't change. That's at most 36 requests a minute; adsbdb starts rate-limiting at 512. On HTTP 429 lookups pause for 5 minutes
+- Every answer is cached per callsign (80 entries) and refreshed after 12 hours; "unknown" and 4xx answers are cached too, network and 5xx errors are retried after 2 minutes
+- **Plausibility check** — a route is shown only if flying from origin to destination via the aircraft's position adds no more than 20% + 100 km to the direct distance. This hides the stale entries every crowd-sourced route database has: adsbdb lists `JBU1234` as San Juan → Orlando, so a `JBU1234` showing up over Boston gets no route rather than a wrong one. For multi-stop routes the leg the aircraft is on is shown
+- Codes are IATA (`BOS`) when the airport has one, else ICAO (`KBED`)
 
 ## CrowPanel 2.1″ version (ESP32-S3, 480×480)
 

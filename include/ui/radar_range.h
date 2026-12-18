@@ -54,6 +54,16 @@ void saveRunwaysFromPortal(const char* checkbox_value);
 bool useAltitudeColors();
 void saveAltitudeColorsFromPortal(const char* checkbox_value);
 /** Current preset's ring-3 distance in whole km (5, 10, 15, 25). */
+/** On/off display options set in the portal (all default on). */
+enum class Option : uint8_t {
+  kTrails,      // fading track behind each aircraft
+  kFlightCard,  // details card for the nearest aircraft / any emergency
+  kRoutes,      // origin-destination lookups from adsbdb.com
+  kCount,
+};
+bool option(Option which);
+void saveOptionFromPortal(Option which, const char* checkbox_value);
+
 int rangeCurrentRing3Km();
 /** Portal range dropdown: select the preset whose ring 3 is km_text km.
  *  Saves; returns true if the range changed. */
