@@ -1,17 +1,77 @@
 # Plane Radar
 
-<img width="800" height="450" alt="plane-radar" src="https://github.com/user-attachments/assets/716d0992-dab8-47ba-8f1a-2aec7f607419" />
+A small desk radar that shows the planes flying around your house. An ESP32-C3 pulls live ADS-B positions from adsb.fi every 5 seconds and draws them on a 1.28" round screen.
 
-**3D printed case (STL + assembly):** [MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) · **Firmware:** [Releases](https://github.com/MatixYo/ESP32-Plane-Radar/releases)
+This is my fork of [ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar) by MatixYo. The hardware design, the case and the original firmware are theirs, so give that repo a star too. I added flight routes, a flight card for nearby planes, trails and a few other things, listed further down.
 
-Firmware for an **ESP32-C3 Super Mini** and a **1.28″ round GC9A01** display (240×240). Shows a circular **ADS-B radar** around your configured location, with **WiFiManager** for first-time setup.
+![Three screens: normal traffic, the flight card for a nearby plane, and an emergency](docs/c3-screens.png)
 
-## What it does
+The screens above are drawn by the firmware's own display code, with made-up traffic.
 
-1. **Wi‑Fi setup** (if needed) — captive portal on AP **`PlaneRadar-Setup`**
-2. **Radar** — live aircraft from [adsb.fi](https://opendata.adsb.fi/) on a sonar-style grid
+## Flashing
 
-After Wi‑Fi is saved, the device reconnects automatically; the radar runs in the main loop with periodic ADS-B updates (~5 s).
+Download `plane-radar-c3-full.bin` from the [latest release](https://github.com/balkanbytes/ESP32-Plane-Radar/releases/latest). You flash it from Chrome or Edge, so there's nothing to install.
+
+1. Plug the C3 into your computer. Some USB-C cables only charge, so use one that does data.
+2. Open https://espressif.github.io/esptool-js/ and click Connect. Pick "USB JTAG/serial debug unit" (on Windows it may say "USB Serial Device (COMx)"). If nothing shows up, hold BOOT, tap RESET, let go of BOOT and try again.
+3. Set Flash Address to 0x0, choose the file and click Program. It takes about a minute.
+4. Press RESET, or unplug it and plug it back in.
+
+To update a board that already runs this firmware, flash `plane-radar-c3-update.bin` at 0x10000 instead. That keeps your Wi-Fi and settings.
+
+## Setup
+
+1. On your phone, join the Wi-Fi network `PlaneRadar-Setup`. The setup page should pop up. If it doesn't, go to http://192.168.4.1
+2. Pick your home Wi-Fi and type the password.
+3. For the location, right-click your house in Google Maps (long-press on a phone), click the coordinates to copy them and paste them in. Until you do, the radar is centered on Amsterdam.
+4. Choose a range and miles or km, then save.
+
+You can change things later at http://plane-radar.local from a phone or computer on the same Wi-Fi. Tapping BOOT steps through the ranges, and holding it for 3 seconds wipes the settings and starts setup over.
+
+## Reading the screen
+
+Each arrow is a plane. Red means under 5,000 ft (the ones you can actually see and hear), green is 5,000 to 18,000 ft and white is above that. Light planes are drawn smaller and heavies bigger, and helicopters get an X. The magenta line points where the plane is going and gets longer the faster it flies. The fading line behind it is the last minute of its track. Dots on the edge are planes just outside the range.
+
+When a plane gets inside the first ring, a card shows the flight, airline, aircraft, route, altitude and distance. A plane squawking 7500, 7600 or 7700 flashes red and white and takes over the card.
+
+Routes come from adsbdb.com, which is free but often out of date, so the radar only shows a route when it fits where the plane is and where it's heading. Plenty of flights won't have one. Charter and fractional jets like NetJets and Flexjet never get one, because their flight numbers don't stand for a fixed route.
+
+"No ADS-B data" means the board can't get data from adsb.fi, and the reason is shown underneath. If data was coming in and then stops for 3 minutes, the board restarts itself.
+
+## Building one
+
+The parts come to about $15: an ESP32-C3 Super Mini, a 1.28" GC9A01 round display (240x240, SPI) and a 3D printed case. For the case there's the original [on MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) and a [radar station remix](https://makerworld.com/en/models/2898321).
+
+| Display | ESP32-C3 |
+|---------|----------|
+| VCC | 3V3 |
+| GND | GND |
+| RST | GPIO 0 |
+| CS | GPIO 1 |
+| DC | GPIO 10 |
+| SDA (MOSI) | GPIO 3 |
+| SCL (SCLK) | GPIO 4 |
+
+Some displays have an eighth pin, BL or BLK, for the backlight. Tie it to 3V3. The BOOT button on the C3 (GPIO 9) is the only control.
+
+## What I changed
+
+Compared to the original:
+
+- Origin and destination for airline flights, from adsbdb.com. Each route is checked against the plane's position and heading, so a stale database entry stays hidden.
+- A flight card for the closest plane, with the airline and the full aircraft name (Boeing 737 MAX 9 instead of B39M)
+- Readable type names in the tags (737 MAX 9, Cessna 172, H135)
+- Trails, climb and descent arrows, and symbols sized by aircraft category
+- Emergency squawks flash and take over the card. Military aircraft get a pink callsign.
+- Altitude colors
+- Tags move out of each other's way instead of piling up, and airport labels stay clear of runways and approach paths
+- Hanscom Field (KBED) in the airport list
+- On the setup page you can paste coordinates straight from Google or Apple Maps, pick the range from a list, and switch trails, the card and route lookups on or off
+- Two fixes to how planes move between updates: east-west movement was too slow away from the equator (26% slow around Boston), and a plane that dropped off the feed kept coasting forever
+- The ADS-B data is read one plane at a time, so a busy sky uses no more memory than a quiet one
+- If data stops, the screen says so and why, and the board restarts itself if it stays stuck
+- Builds on Arduino-ESP32 3.3 (pioarduino) instead of 2.0
+- A port to the Elecrow CrowPanel 2.1" (480x480). It builds, but I haven't tried it on real hardware.
 
 ## Controls (BOOT, GPIO 9, active LOW)
 
@@ -119,6 +179,8 @@ As range decreases (or aircraft approach), targets move inward; beyond-ring dots
 
 ## CrowPanel 2.1″ version (ESP32-S3, 480×480)
 
+I don't have a CrowPanel, so this port has only been built and rendered on a PC, never run on the real board.
+
 The same firmware also builds for the **Elecrow CrowPanel 2.1″ HMI ESP32 Rotary Display** (ESP32-S3R8, 16 MB flash, 8 MB PSRAM, 2.1″ 480×480 round IPS, rotary knob, own case). No wiring or printing is needed.
 
 <img width="400" alt="CrowPanel 2.1 preview at the 16 mi range" src="docs/crowpanel21-preview.png" />
@@ -139,7 +201,7 @@ The case's **BOOT** and **RESET** buttons are only used for flashing.
 
 1. Connect the CrowPanel's USB‑C port to the computer.
 2. Hold **BOOT**, tap **RESET**, release **BOOT** (download mode).
-3. Flash `plane-radar-crowpanel21-*.bin` from **Releases** (or `.pio/build/crowpanel21/firmware.factory.bin` from your own build) at **0x0** with [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge.
+3. Flash `.pio/build/crowpanel21/firmware.factory.bin` from your own build at **0x0** with [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge.
 4. Tap **RESET**. Wi‑Fi setup is the same as above.
 
 Or build and upload with PlatformIO:
@@ -220,19 +282,6 @@ src/
   services/
 ```
 
-## Wiring (GC9A01 ↔ ESP32-C3 Super Mini)
-
-| Display | ESP32-C3 |
-|---------|----------|
-| VCC | 3V3 |
-| GND | GND |
-| RST | GPIO **0** |
-| CS | GPIO **1** |
-| DC | GPIO **10** |
-| SDA (MOSI) | GPIO **3** |
-| SCL (SCLK) | GPIO **4** |
-| BOOT (user) | GPIO **9** |
-
 ## Build
 
 ```bash
@@ -240,7 +289,7 @@ pio run -t upload
 pio device monitor
 ```
 
-- PlatformIO env: **`supermini`**
+- PlatformIO env: **`supermini`**, on the [pioarduino](https://github.com/pioarduino/platform-espressif32) platform (Arduino-ESP32 3.3.13), which PlatformIO downloads automatically
 - Serial: **115200** baud
 - USB CDC on boot enabled in `platformio.ini` for the Super Mini
 
@@ -284,9 +333,12 @@ git push origin v1.0.0
 
 The release workflow builds firmware in CI and attaches the merged image to the release. Download from **Releases** on GitHub, then flash at **0x0** (ESP32-C3, 4 MB).
 
-## Dependencies
+## Credits
 
-- [LovyanGFX](https://github.com/lovyan03/LovyanGFX)
-- [WiFiManager](https://github.com/tzapu/WiFiManager)
-- [ArduinoJson](https://github.com/bblanchon/ArduinoJson)
-- [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) 1.6.7 (CrowPanel panel driver only)
+- Original project by MatixYo: [ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar), MIT license
+- Aircraft positions from [adsb.fi](https://adsb.fi), free for personal, non-commercial use
+- Routes from [adsbdb.com](https://www.adsbdb.com). The route data is by David Taylor and Jim Mason
+- Aircraft type names from the ICAO type designator list (Doc 8643), via [tar1090-db](https://github.com/wiedehopf/tar1090-db)
+- Airports and runways from [OurAirports](https://ourairports.com) (public domain)
+- Noto Sans font, under the SIL Open Font License (`data/OFL.txt`)
+- Libraries: [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [WiFiManager](https://github.com/tzapu/WiFiManager), [ArduinoJson](https://github.com/bblanchon/ArduinoJson), and [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) 1.6.7 for the CrowPanel panel
