@@ -17,6 +17,7 @@ MatixYo designed the hardware and case and wrote the original firmware. Here’s
 - Different symbols for light aircraft, heavies and helicopters. Aircraft are color coded by altitude. Military callsigns show up in pink and emergencies flash red and white.
 - Smaller airfields on the map. The original only draws major airports like Logan. Mine adds Hanscom Field (KBED) with its runways, and you can add your own field with a rebuild (see the [firmware notes](TECHNICAL.md#range-and-display)).
 - Less overlap between labels and a setup page where you can paste coordinates from Maps and turn individual features on or off.
+- A second Wi-Fi network with its own location, so you can run it off a phone hotspot at the field. See [Taking it to the field](#taking-it-to-the-field).
 
 I also changed how the board tracks aircraft between updates, handles a busy sky and recovers when the feed drops. [Firmware notes and source build](TECHNICAL.md)
 
@@ -96,6 +97,17 @@ From a phone or computer back on the same Wi-Fi as the radar, open http://plane-
 
 - **Tap BOOT** to cycle through 3, 6, 9 and 16 mi (5, 10, 15 and 25 km).
 - **Hold BOOT for three seconds while the radar is running** to clear Wi-Fi, location and display preferences and restart setup.
+
+## Taking it to the field
+
+The radar can remember a second network, like your phone's hotspot, with its own location. At home it joins your home Wi-Fi and centers on your house. At the field it doesn't find your home Wi-Fi, so it joins the hotspot and centers on the field.
+
+1. Turn on your phone's hotspot. On an iPhone, turn on **Maximize Compatibility** in Settings > Personal Hotspot. The radar only uses 2.4 GHz. On Android, set the hotspot band to 2.4 GHz.
+2. Open http://plane-radar.local and tap **Configure WiFi**. Leave **SSID** and **Password** at the top empty so your home Wi-Fi stays as it is.
+3. Under **Second network**, pick your hotspot from the list or type its name exactly as your phone shows it. Enter the hotspot password and paste the field's coordinates. Tap **Save**.
+4. At the field, turn on the hotspot first, then plug in the radar. Keep the hotspot screen open on an iPhone until the radar connects.
+
+If the hotspot drops for a while, the radar keeps trying it. To remove the second network, clear its name and save. Holding BOOT for three seconds clears it too.
 
 ## If something looks wrong
 

@@ -21,6 +21,7 @@
 #include "hardware/crowpanel21_io.h"
 #endif
 #include "services/radar_location.h"
+#include "services/second_network.h"
 #include "ui/radar_range.h"
 #include "ui/status_screens.h"
 
@@ -73,6 +74,11 @@ constexpr char kPrefsForcePortalKey[] = "portal";
 bool s_force_config_portal = false;
 WiFiManager s_wm;
 bool s_wm_configured = false;
+
+/** True while connected (or reconnecting) to the second network. The Wi-Fi
+ *  driver then keeps its settings in RAM only, so the home network saved in
+ *  flash is never overwritten by the second one. */
+bool s_on_second = false;
 
 void ensureWifiManager();
 void startLanWebPortal();
@@ -129,6 +135,31 @@ static_assert(sizeof(s_option_params) / sizeof(s_option_params[0]) == kOptionCou
 static_assert(sizeof(s_option_attrs) / sizeof(s_option_attrs[0]) == kOptionCount,
               "one attribute buffer per display option");
 
+// Second network (optional): a phone hotspot at the field, with its own location.
+WiFiManagerParameter s_wifi2_head(
+    "<br/><hr><br/><b>Second network (optional)</b>"
+    "<div style='font-size:.85em;text-align:left;opacity:.75'>For a phone hotspot "
+    "at the field. The radar joins whichever saved network it finds and centers on "
+    "the location below while it's on this one. Clear the name to remove it.</div>");
+constexpr int kWifi2SsidParamLen = 200;  // 32-byte name, HTML-escaped for prefill
+WiFiManagerParameter s_param_wifi2_ssid(
+    "wifi2_ssid", "Network name", "", kWifi2SsidParamLen,
+    "type='text' list='wifi2_nets' autocomplete='off' autocapitalize='none' "
+    "autocorrect='off' spellcheck='false'");
+// Offers the networks listed at the top of the Configure WiFi page.
+WiFiManagerParameter s_wifi2_list(
+    "<datalist id='wifi2_nets'></datalist><script>(function(){var d=document."
+    "getElementById('wifi2_nets');document.querySelectorAll('[data-ssid]').forEach("
+    "function(a){var o=document.createElement('option');o.value=a.getAttribute("
+    "'data-ssid');d.appendChild(o);});})();</script>");
+char s_wifi2_pass_attrs[128] = "type='password' autocomplete='new-password'";
+WiFiManagerParameter s_param_wifi2_pass("wifi2_pass", "Password", "", 64,
+                                        s_wifi2_pass_attrs);
+WiFiManagerParameter s_param_wifi2_loc(
+    "wifi2_loc", "Location on this network (lat, lon)", "", kLocParamLen,
+    "type='text' autocomplete='off' autocapitalize='off' "
+    "placeholder='Blank: use the home location'");
+
 /** "Setup" button: settings only, saved without touching the Wi-Fi connection. */
 constexpr char kSetupMenuHtml[] =
     "<form action='/param' method='get'><button>Setup (location, range, "
@@ -159,9 +190,25 @@ void buildRangeSelectHtml() {
 
 void refreshPortalParamValues() {
   char loc_buf[kLocParamLen + 1];
-  snprintf(loc_buf, sizeof(loc_buf), "%.6f, %.6f", services::location::lat(),
-           services::location::lon());
+  snprintf(loc_buf, sizeof(loc_buf), "%.6f, %.6f", services::location::homeLat(),
+           services::location::homeLon());
   s_param_loc.setValue(loc_buf, kLocParamLen);
+
+  const services::second_network::Profile& wifi2 = services::second_network::profile();
+  char ssid_html[kWifi2SsidParamLen + 1];
+  services::second_network::htmlEscape(wifi2.ssid, ssid_html, sizeof(ssid_html));
+  s_param_wifi2_ssid.setValue(ssid_html, kWifi2SsidParamLen);
+  s_param_wifi2_pass.setValue("", 64);  // never echo a password back
+  snprintf(s_wifi2_pass_attrs, sizeof(s_wifi2_pass_attrs), "%s",
+           wifi2.pass[0] != '\0'
+               ? "type='password' autocomplete='new-password' "
+                 "placeholder='Saved. Leave blank to keep it.'"
+               : "type='password' autocomplete='new-password'");
+  char wifi2_loc[kLocParamLen + 1] = "";
+  if (wifi2.has_location) {
+    snprintf(wifi2_loc, sizeof(wifi2_loc), "%.6f, %.6f", wifi2.lat, wifi2.lon);
+  }
+  s_param_wifi2_loc.setValue(wifi2_loc, kLocParamLen);
 
   buildRangeSelectHtml();
   char range_buf[8];
@@ -184,10 +231,24 @@ void refreshPortalParamValues() {
   }
 }
 
+/** Center on the second network's location while on it, else on home. */
+void applyActiveLocation() {
+  const services::second_network::Profile& wifi2 = services::second_network::profile();
+  if (s_on_second && services::second_network::configured() && wifi2.has_location) {
+    services::location::useAlternate(wifi2.lat, wifi2.lon);
+  } else {
+    services::location::useHome();
+  }
+}
+
 void onPortalParamsSaved() {
   if (!services::location::saveFromText(s_param_loc.getValue())) {
     Serial.println("Invalid location in portal — keeping previous location");
   }
+  services::second_network::saveFromPortal(s_param_wifi2_ssid.getValue(),
+                                           s_param_wifi2_pass.getValue(),
+                                           s_param_wifi2_loc.getValue());
+  applyActiveLocation();
   ui::radar::saveRangeFromPortalKm(s_param_range.getValue());
   ui::radar::saveMilesFromPortal(s_param_miles.getValue());
   ui::radar::saveRunwaysFromPortal(s_param_runways.getValue());
@@ -198,6 +259,18 @@ void onPortalParamsSaved() {
   }
 
   refreshPortalParamValues();
+}
+
+/** Configure WiFi saved with a new network name: that becomes the home
+ *  network, so the driver must store it in flash again. */
+void onPreSaveWifi() {
+  if (!s_on_second || !s_wm.server || s_wm.server->arg("s").length() == 0) {
+    return;
+  }
+  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+  s_on_second = false;
+  services::location::useHome();
+  Serial.println("New home Wi-Fi entered while on the second network");
 }
 
 void attachPortalParams(WiFiManager& wm) {
@@ -212,7 +285,13 @@ void attachPortalParams(WiFiManager& wm) {
   for (WiFiManagerParameter& p : s_option_params) {
     wm.addParameter(&p);
   }
+  wm.addParameter(&s_wifi2_head);
+  wm.addParameter(&s_param_wifi2_ssid);
+  wm.addParameter(&s_wifi2_list);
+  wm.addParameter(&s_param_wifi2_pass);
+  wm.addParameter(&s_param_wifi2_loc);
   wm.setSaveParamsCallback(onPortalParamsSaved);
+  wm.setPreSaveConfigCallback(onPreSaveWifi);
   // Keep the settings on the Wi-Fi page for first-time setup ("custom" does not
   // move them off it the way the "param" menu id does), and add a Setup button
   // that opens /param: same fields, saved without reconnecting Wi-Fi.
@@ -293,6 +372,7 @@ void eraseWifiCredentials() {
 void resetWifiCredentials() {
   markForceConfigPortal();
   eraseWifiCredentials();
+  services::second_network::clear();
   services::location::clear();
   ui::radar::unitsReset();
   Serial.println("WiFi credentials, location, and units cleared");
@@ -374,6 +454,10 @@ void prepareSta() {
 
 void startStaConnect(const String& ssid, const String& pass) {
   prepareSta();
+  // Second network: keep the driver's settings in RAM so the home network in
+  // flash stays as it is (the core's auto-reconnect re-saves the current
+  // settings). Home network: back to flash, as WiFiManager expects.
+  esp_wifi_set_storage(s_on_second ? WIFI_STORAGE_RAM : WIFI_STORAGE_FLASH);
   if (ssid.length() > 0) {
     WiFi.begin(ssid.c_str(), pass.c_str());
   } else {
@@ -394,7 +478,8 @@ bool waitForLinkWithUi(const char* ssid_for_ui, unsigned long attempt_ms) {
   return wifiLinkUp();
 }
 
-bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui) {
+bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui,
+                      uint8_t tries = config::kWifiConnectAttempts) {
   if (wifiLinkUp()) {
     return true;
   }
@@ -404,10 +489,9 @@ bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui) {
     statusScreenConnectingBegin(ui_ssid);
   }
 
-  for (uint8_t attempt = 1; attempt <= config::kWifiConnectAttempts; ++attempt) {
+  for (uint8_t attempt = 1; attempt <= tries; ++attempt) {
     if (attempt > 1) {
-      Serial.printf("WiFi connect retry %u/%u\n", attempt,
-                    config::kWifiConnectAttempts);
+      Serial.printf("WiFi connect retry %u/%u\n", attempt, tries);
       WiFi.disconnect(true);
       WiFi.mode(WIFI_OFF);
       delay(400);
@@ -423,7 +507,9 @@ bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui) {
   return false;
 }
 
-bool connectSavedNetwork(bool show_ui) {
+/** The home network as saved by WiFiManager. Call before anything has
+ *  connected to the second network (its settings would show up here). */
+bool readStoredHome(String* ssid_out, String* pass_out) {
   wifi_mode_t mode = WIFI_MODE_NULL;
   if (esp_wifi_get_mode(&mode) != ESP_OK || mode == WIFI_MODE_NULL) {
     WiFi.mode(WIFI_STA);
@@ -450,10 +536,117 @@ bool connectSavedNetwork(bool show_ui) {
   memcpy(pass_buf, conf.sta.password, sizeof(conf.sta.password));
   pass_buf[sizeof(conf.sta.password)] = '\0';
 
-  const String ssid(ssid_buf);
-  const String pass(pass_buf);
+  *ssid_out = String(ssid_buf);
+  *pass_out = String(pass_buf);
+  return true;
+}
 
-  return tryConnectWithUi(ssid, pass, show_ui);
+bool connectSecond(bool show_ui, uint8_t tries) {
+  const services::second_network::Profile& wifi2 = services::second_network::profile();
+  if (!s_on_second) {
+    // Fresh start so the storage mode applies before anything is set.
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(100);
+  }
+  s_on_second = true;
+  if (tryConnectWithUi(String(wifi2.ssid), String(wifi2.pass), show_ui, tries)) {
+    return true;
+  }
+  s_on_second = false;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);  // re-init later with the normal (flash) storage
+  delay(100);
+  return false;
+}
+
+bool connectHome(const String& ssid, const String& pass, bool show_ui, uint8_t tries) {
+  s_on_second = false;
+  return tryConnectWithUi(ssid, pass, show_ui, tries);
+}
+
+/** Reconnect to whichever network the radar was on. On the second network it
+ *  stays on it (and keeps that location) until the next boot, even if the
+ *  hotspot is gone for a while. */
+bool connectSavedNetwork(bool show_ui) {
+  if (s_on_second) {
+    const services::second_network::Profile& wifi2 = services::second_network::profile();
+    return tryConnectWithUi(String(wifi2.ssid), String(wifi2.pass), show_ui);
+  }
+  String ssid;
+  String pass;
+  if (!readStoredHome(&ssid, &pass)) {
+    return false;
+  }
+  return connectHome(ssid, pass, show_ui, config::kWifiConnectAttempts);
+}
+
+services::second_network::Seen seenIn(int count, const String& ssid) {
+  if (count < 0) {
+    return services::second_network::Seen::kUnknown;
+  }
+  for (int i = 0; i < count; ++i) {
+    if (WiFi.SSID(i) == ssid) {
+      return services::second_network::Seen::kYes;
+    }
+  }
+  return services::second_network::Seen::kNo;
+}
+
+/** Boot: try the saved networks, the ones in range first. */
+bool connectBestNetwork() {
+  using services::second_network::Attempt;
+  using services::second_network::Network;
+  using services::second_network::Seen;
+
+  String home_ssid;
+  String home_pass;
+  const bool has_home = readStoredHome(&home_ssid, &home_pass);
+  const services::second_network::Profile& wifi2 = services::second_network::profile();
+  const bool has_second = services::second_network::configured() &&
+                          !(has_home && home_ssid == String(wifi2.ssid));
+
+  Seen home_seen = Seen::kUnknown;
+  Seen second_seen = Seen::kUnknown;
+  if (has_home && has_second) {
+    statusScreenConnectingBegin("Wi-Fi");
+    prepareSta();
+    const int count = WiFi.scanNetworks(false, false);
+    home_seen = seenIn(count, home_ssid);
+    second_seen = seenIn(count, String(wifi2.ssid));
+    WiFi.scanDelete();
+    Serial.printf("WiFi scan: %d networks; home %s, second %s\n", count,
+                  home_seen == Seen::kYes ? "in range" : "not seen",
+                  second_seen == Seen::kYes ? "in range" : "not seen");
+  }
+
+  Attempt plan[2];
+  const size_t n = services::second_network::planAttempts(
+      has_home, has_second, home_seen, second_seen, config::kWifiConnectAttempts, plan);
+  for (size_t i = 0; i < n; ++i) {
+    const bool ok = plan[i].network == Network::kSecond
+                        ? connectSecond(true, plan[i].tries)
+                        : connectHome(home_ssid, home_pass, true, plan[i].tries);
+    if (ok) {
+      return true;
+    }
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(100);
+  }
+  return false;
+}
+
+/** Log the connection and center on the right location for it. */
+void onConnected() {
+  applyActiveLocation();
+  Serial.printf("Connected: %s  IP %s%s\n", WiFi.SSID().c_str(),
+                WiFi.localIP().toString().c_str(),
+                s_on_second ? "  (second network)" : "");
+  if (services::location::usingAlternate()) {
+    Serial.printf("Centered on the second network's location: %.6f, %.6f\n",
+                  services::location::lat(), services::location::lon());
+  }
 }
 
 bool openConfigPortal() {
@@ -581,8 +774,7 @@ bool wifiSetupConnect() {
     Serial.println("Opening WiFi setup portal (after reset)");
     if (openConfigPortal() && wifiLinkUp()) {
       WiFi.setAutoReconnect(true);
-      Serial.printf("Connected: %s  IP %s\n", WiFi.SSID().c_str(),
-                    WiFi.localIP().toString().c_str());
+      onConnected();
       return true;
     }
     Serial.println("WiFi connection failed");
@@ -594,15 +786,13 @@ bool wifiSetupConnect() {
 
   if (wifiLinkUp()) {
     WiFi.setAutoReconnect(true);
-    Serial.printf("Connected: %s  IP %s\n", WiFi.SSID().c_str(),
-                  WiFi.localIP().toString().c_str());
+    onConnected();
     return true;
   }
 
-  if (storedWifiCredentials() && connectSavedNetwork(true)) {
+  if (connectBestNetwork()) {
     WiFi.setAutoReconnect(true);
-    Serial.printf("Connected: %s  IP %s\n", WiFi.SSID().c_str(),
-                  WiFi.localIP().toString().c_str());
+    onConnected();
     return true;
   }
 
@@ -614,8 +804,7 @@ bool wifiSetupConnect() {
 
   if (openConfigPortal() && wifiLinkUp()) {
     WiFi.setAutoReconnect(true);
-    Serial.printf("Connected: %s  IP %s\n", WiFi.SSID().c_str(),
-                  WiFi.localIP().toString().c_str());
+    onConnected();
     return true;
   }
 

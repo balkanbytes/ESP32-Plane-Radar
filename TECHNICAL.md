@@ -74,6 +74,14 @@ Each position update runs three checks on a proposed route.
 
 These checks catch reversed routes but can’t distinguish all arrivals. For example, a Chicago to Boston flight over Burlington could also fit a stale Cleveland to Boston entry. That’s how a plausible route can still be wrong.
 
+## Second network
+
+The home network is the one WiFiManager saves in the Wi-Fi driver's flash. The [second network](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/src/services/second_network.cpp) (name, password and an optional location) lives in its own NVS namespace, `wifi2`.
+
+At boot, with both saved, the radar scans once. Networks it sees get the usual three 15-second tries, home first if both are in range. A network it doesn't see still gets one try, because an iPhone hotspot doesn't always answer scans. On the second network the driver keeps its settings in RAM only (`esp_wifi_set_storage(WIFI_STORAGE_RAM)`), so the core's auto-reconnect can't write the hotspot over the home network in flash. The radar centers on the second network's location while it's on it and goes back to home on the next boot. Reconnects after a dropout stay on the same network. Saving a new home network from Configure WiFi while on the hotspot switches storage back to flash first.
+
+The rules (field parsing, which network to try first, HTML escaping) are in [`second_network_rules.cpp`](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/src/services/second_network_rules.cpp), which has no Arduino dependencies.
+
 ## CrowPanel 2.1"
 
 The same code also builds for the Elecrow CrowPanel 2.1" (ESP32-S3, 480×480) with `pio run -e crowpanel21`. I don't have one, so it has only been built and rendered on a PC, never run on the real board. Its settings are in the CrowPanel section of `include/config.h`.

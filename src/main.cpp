@@ -13,6 +13,7 @@
 #include "services/adsb_client.h"
 #include "services/flight_routes.h"
 #include "services/radar_location.h"
+#include "services/second_network.h"
 #include "services/wifi_setup.h"
 #include "ui/radar_display.h"
 #include "ui/radar_range.h"
@@ -140,6 +141,7 @@ void setup() {
     statusScreenPortal();
   }
   services::location::init();
+  services::second_network::load();
   ui::radar::rangeInit();
   services::adsb::init();
   services::routes::init();

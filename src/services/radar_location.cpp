@@ -15,8 +15,13 @@ constexpr char kPrefsNamespace[] = "radar";
 constexpr char kKeyLat[] = "lat";
 constexpr char kKeyLon[] = "lon";
 
+// Home location (saved). While the radar is on the second Wi-Fi network and
+// that network has its own location, the alternate center is used instead.
 double s_lat = config::kDefaultRadarLat;
 double s_lon = config::kDefaultRadarLon;
+bool s_alt_active = false;
+double s_alt_lat = 0.0;
+double s_alt_lon = 0.0;
 
 bool parseCoord(const char* text, double* out) {
   if (text == nullptr || text[0] == '\0') {
@@ -48,6 +53,7 @@ void persist(double lat, double lon) {
 }  // namespace
 
 void init() {
+  s_alt_active = false;
   Preferences prefs;
   prefs.begin(kPrefsNamespace, true);
   if (prefs.isKey(kKeyLat) && prefs.isKey(kKeyLon)) {
@@ -61,9 +67,27 @@ void init() {
   prefs.end();
 }
 
-double lat() { return s_lat; }
+double lat() { return s_alt_active ? s_alt_lat : s_lat; }
 
-double lon() { return s_lon; }
+double lon() { return s_alt_active ? s_alt_lon : s_lon; }
+
+double homeLat() { return s_lat; }
+
+double homeLon() { return s_lon; }
+
+void useAlternate(double lat, double lon) {
+  if (!validLatLon(lat, lon)) {
+    s_alt_active = false;
+    return;
+  }
+  s_alt_lat = lat;
+  s_alt_lon = lon;
+  s_alt_active = true;
+}
+
+void useHome() { s_alt_active = false; }
+
+bool usingAlternate() { return s_alt_active; }
 
 bool saveFromStrings(const char* lat_str, const char* lon_str) {
   double lat = 0.0;
@@ -206,6 +230,7 @@ void clear() {
   prefs.end();
   s_lat = config::kDefaultRadarLat;
   s_lon = config::kDefaultRadarLon;
+  s_alt_active = false;
 }
 
 }  // namespace services::location
