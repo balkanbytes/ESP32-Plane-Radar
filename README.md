@@ -8,6 +8,8 @@ The whole thing is an ESP32-C3 and a 1.28" round screen. It gets nearby aircraft
 
 *Sample traffic drawn by the firmware. In the middle, United 1496 is half a mile away at 4,200 ft.*
 
+**[Install firmware](https://balkanbytes.github.io/ESP32-Plane-Radar/)** · Use Chrome or Edge on a computer. Installing erases your saved settings.
+
 ## What I changed
 
 MatixYo designed the hardware and case and wrote the original firmware. Here’s what I added to my version.

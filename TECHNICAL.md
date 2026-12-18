@@ -74,10 +74,6 @@ Each position update runs three checks on a proposed route.
 
 These checks catch reversed routes but can’t distinguish all arrivals. For example, a Chicago to Boston flight over Burlington could also fit a stale Cleveland to Boston entry. That’s how a plausible route can still be wrong.
 
-## CrowPanel 2.1"
-
-The same code also builds for the Elecrow CrowPanel 2.1" (ESP32-S3, 480×480) with `pio run -e crowpanel21`. I don't have one, so it has only been built and rendered on a PC, never run on the real board. Its settings are in the CrowPanel section of `include/config.h`.
-
 ## Credits
 
 - [MatixYo’s ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar), original design and firmware, [MIT license](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/LICENSE)
