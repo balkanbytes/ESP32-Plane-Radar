@@ -8,22 +8,51 @@ This is my fork of [ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Ra
 
 The screens above are drawn by the firmware's own display code, with made-up traffic.
 
-## Flashing
+## What you need
 
-Download [plane-radar-c3-full.bin](https://github.com/balkanbytes/ESP32-Plane-Radar/raw/main/firmware/plane-radar-c3-full.bin) from the `firmware` folder. You flash it from Chrome or Edge, so there's nothing to install.
+- [ESP32-C3 Super Mini](https://www.amazon.com/Teyleten-Robot-Development-Supermini-Bluetooth/dp/B0D47G24W3) (3-pack on Amazon)
+- [1.28" round display](https://www.amazon.com/Teyleten-Robot-Display-Interface-240x240/dp/B0B7TFRNN1) (3-pack on Amazon). If you get a different one, it has to be the 7-pin GC9A01 kind.
+- A 3D printed case: the original [on MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) or the [radar station remix](https://makerworld.com/en/models/2898321)
+- 7 short wires and a soldering iron
+- A USB-C cable and a phone charger to power it
 
-1. Plug the C3 into your computer. Some USB-C cables only charge, so use one that does data.
-2. Open https://espressif.github.io/esptool-js/ and click Connect. Pick "USB JTAG/serial debug unit" (on Windows it may say "USB Serial Device (COMx)"). If nothing shows up, hold BOOT, tap RESET, let go of BOOT and try again.
-3. Set Flash Address to 0x0, choose the file and click Program. It takes about a minute.
-4. Press RESET, or unplug it and plug it back in.
+The two 3-packs make three radars, so you can split them with friends.
 
-To update a board that already runs this firmware, flash [plane-radar-c3-update.bin](https://github.com/balkanbytes/ESP32-Plane-Radar/raw/main/firmware/plane-radar-c3-update.bin) at 0x10000 instead. That keeps your Wi-Fi and settings.
+## Wiring
+
+Solder the display to the board like this:
+
+| Display | ESP32-C3 |
+|---------|----------|
+| VCC | 3.3 |
+| GND | G |
+| RST | 0 |
+| CS | 1 |
+| DC | 10 |
+| SDA | 3 |
+| SCL | 4 |
+
+The numbers are what's printed next to the pins on the board. If your display has an eighth pin labeled BL or BLK, connect it to 3.3 too.
+
+## Putting the firmware on it
+
+You need a computer with Chrome or Edge.
+
+1. Plug the board into your computer with a USB-C cable.
+2. Open the [installer page](https://balkanbytes.github.io/ESP32-Plane-Radar/) and click Install.
+3. Pick "USB JTAG/serial debug unit" in the list and click Connect.
+4. Click "Install Plane Radar", then Install to confirm. It takes about a minute.
+5. Unplug the board and plug it back in.
+
+If the board isn't in the list, try another USB cable, since some only charge. If that doesn't help, hold the BOOT button on the board while you plug it in, then try again.
+
+Updating later works the same way and keeps your Wi-Fi and settings.
 
 ## Setup
 
 1. On your phone, join the Wi-Fi network `PlaneRadar-Setup`. The setup page should pop up. If it doesn't, go to http://192.168.4.1
 2. Pick your home Wi-Fi and type the password.
-3. For the location, right-click your house in Google Maps (long-press on a phone), click the coordinates to copy them and paste them in. Until you do, the radar is centered on Amsterdam.
+3. For the location, find your house in Google Maps, right-click it (long-press on a phone), click the numbers to copy them and paste them in. Until you do, the radar is centered on Amsterdam.
 4. Choose a range and miles or km, then save.
 
 You can change things later at http://plane-radar.local from a phone or computer on the same Wi-Fi. Tapping BOOT steps through the ranges, and holding it for 3 seconds wipes the settings and starts setup over.
@@ -37,22 +66,6 @@ When a plane gets inside the first ring, a card shows the flight, airline, aircr
 Routes come from a free database that's often out of date, so the radar only shows one when it matches where the plane is actually going. Plenty of flights won't have one, and private charter jets (NetJets, Flexjet and similar) never do.
 
 "No ADS-B data" means the board can't get data from adsb.fi, and the reason is shown underneath. If data was coming in and then stops for 3 minutes, the board restarts itself.
-
-## Building one
-
-The parts come to about $15: an ESP32-C3 Super Mini, a 1.28" GC9A01 round display (240x240, SPI) and a 3D printed case. For the case there's the original [on MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) and a [radar station remix](https://makerworld.com/en/models/2898321).
-
-| Display | ESP32-C3 |
-|---------|----------|
-| VCC | 3V3 |
-| GND | GND |
-| RST | GPIO 0 |
-| CS | GPIO 1 |
-| DC | GPIO 10 |
-| SDA (MOSI) | GPIO 3 |
-| SCL (SCLK) | GPIO 4 |
-
-Some displays have an eighth pin, BL or BLK, for the backlight. Tie it to 3V3. The BOOT button on the C3 (GPIO 9) is the only control.
 
 ## What I changed
 
@@ -294,6 +307,10 @@ pio device monitor
 - USB CDC on boot enabled in `platformio.ini` for the Super Mini
 
 ### Web-flashable release image
+
+Prebuilt files are in `docs/firmware`. `plane-radar-c3-full.bin` goes at **0x0** and wipes Wi-Fi and settings; `plane-radar-c3-update.bin` goes at **0x10000** and keeps them. The installer page (`docs/index.html`, [ESP Web Tools](https://github.com/esphome/esp-web-tools), served by GitHub Pages from `docs/`) writes the bootloader, partition table, `boot_app0` and app as separate parts, so it leaves the settings area alone.
+
+To make your own:
 
 Single `.bin` for [esptool-js](https://espressif.github.io/esptool-js/) and similar tools (ESP32-C3, 4 MB, flash at **0x0**):
 

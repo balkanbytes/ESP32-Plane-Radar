@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plane Radar installer</title>
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<style>
+  body { margin: 0; background: #0b0f14; color: #e6e6e6; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  p.lead { margin: 0 0 20px; color: #b8c0c8; }
+  img { width: 100%; height: auto; margin: 8px 0 24px; }
+  ol { padding-left: 22px; }
+  li { margin-bottom: 10px; }
+  .install { margin: 24px 0 28px; }
+  .install button { font: inherit; font-size: 20px; font-weight: 600; padding: 12px 36px; border: 0; border-radius: 8px; background: #2e7d32; color: #fff; cursor: pointer; }
+  .install button:hover { background: #388e3c; }
+  .note { background: #1a222c; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  a { color: #8ec9ff; }
+  small { color: #8a949e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Plane Radar</h1>
+  <p class="lead">Puts the Plane Radar firmware on an ESP32-C3 Super Mini. Use Chrome or Edge on a computer.</p>
+  <img src="c3-screens.png" alt="Three radar screens: normal traffic, a nearby plane with its flight card, and an emergency">
+
+  <ol>
+    <li>Plug the board into this computer with a USB-C cable.</li>
+    <li>Click Install below. A list pops up: pick <b>USB JTAG/serial debug unit</b> and click Connect.</li>
+    <li>In the window that opens, click <b>Install Plane Radar</b>, then <b>Install</b> to confirm. It takes about a minute.</li>
+    <li>When it says it's done, close the window, unplug the board and plug it back in.</li>
+  </ol>
+
+  <div class="install">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install</button>
+      <div slot="unsupported" class="note">This browser can't talk to the board. Open this page in Chrome or Edge on a computer (phones and Safari won't work).</div>
+      <div slot="not-allowed" class="note">This page has to be opened over https to work.</div>
+    </esp-web-install-button>
+  </div>
+
+  <div class="note">
+    <b>Nothing in the list?</b> Some USB cables only charge, so try another one. If that doesn't help, unplug the board, hold its BOOT button while you plug it back in, then let go and click Install again.
+  </div>
+
+  <p>After it restarts, set it up from your phone: join the Wi-Fi network <b>PlaneRadar-Setup</b>, pick your home Wi-Fi, and paste your location from Google Maps.</p>
+  <p>To update later, do the same thing again. Your Wi-Fi and settings stay.</p>
+
+  <p><a href="https://github.com/balkanbytes/ESP32-Plane-Radar">Full instructions, parts list and wiring</a></p>
+  <p><small>Based on <a href="https://github.com/MatixYo/ESP32-Plane-Radar">ESP32 Plane Radar</a> by MatixYo. Flight data from <a href="https://adsb.fi">adsb.fi</a>. Installer: <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a>.</small></p>
+</main>
+</body>
+</html>
