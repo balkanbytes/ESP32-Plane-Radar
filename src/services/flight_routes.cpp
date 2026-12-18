@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -17,7 +18,9 @@ namespace services::routes {
 namespace {
 
 constexpr char kApiBase[] = "https://api.adsbdb.com/v0/callsign/";
-constexpr size_t kCacheSize = adsb::kMaxAircraft + 16;
+/** One entry per aircraft the feed can list at once; departed aircraft are
+ *  evicted first (oldest last_seen). */
+constexpr size_t kCacheSize = adsb::kMaxAircraft;
 constexpr size_t kMaxCandidates = 8;
 /** Network or server error: try that callsign again after this long. */
 constexpr unsigned long kRetryAfterErrorMs = 2UL * 60UL * 1000UL;
@@ -46,11 +49,33 @@ constexpr int kHttpTooManyRequests = 429;
 
 enum class State : uint8_t { kEmpty, kFound, kUnknown, kError };
 
+/** A TLS session needs ~40 KB, with one contiguous ~17 KB block. Lookups are
+ *  extras: skip them unless there's clear room, so the ADS-B fetch -- which
+ *  shares the heap -- always gets its session. */
+constexpr uint32_t kLookupMinFreeHeap = 50000;
+constexpr uint32_t kLookupMinBlock = 24000;
+
+bool enoughMemoryForLookup() {
+#if defined(ESP_PLATFORM)
+  return ESP.getFreeHeap() >= kLookupMinFreeHeap &&
+         ESP.getMaxAllocHeap() >= kLookupMinBlock;
+#else
+  return true;  // host tests
+#endif
+}
+
+/** Airport with its position to 0.01 degree (~1 km): plenty for checks
+ *  against airports 80+ km away, at half the RAM of floats. */
+constexpr int16_t kNoPos = INT16_MIN;
+
 struct Airport {
   char code[5];
-  float lat;
-  float lon;
-  bool has_pos;
+  int16_t lat_c;  // centidegrees, kNoPos if unknown
+  int16_t lon_c;
+
+  bool hasPos() const { return lat_c != kNoPos; }
+  float lat() const { return lat_c / 100.0f; }
+  float lon() const { return lon_c / 100.0f; }
 };
 
 struct Entry {
@@ -142,7 +167,8 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 /** IATA code if the airport has one, else ICAO; and its position. */
 bool readAirport(JsonObjectConst json, Airport* out) {
   out->code[0] = '\0';
-  out->has_pos = false;
+  out->lat_c = kNoPos;
+  out->lon_c = kNoPos;
   if (json.isNull()) {
     return false;
   }
@@ -160,9 +186,8 @@ bool readAirport(JsonObjectConst json, Airport* out) {
   strncpy(out->code, pick, 4);
   out->code[4] = '\0';
   if (json["latitude"].is<float>() && json["longitude"].is<float>()) {
-    out->lat = json["latitude"].as<float>();
-    out->lon = json["longitude"].as<float>();
-    out->has_pos = true;
+    out->lat_c = static_cast<int16_t>(lroundf(json["latitude"].as<float>() * 100.0f));
+    out->lon_c = static_cast<int16_t>(lroundf(json["longitude"].as<float>() * 100.0f));
   }
   return true;
 }
@@ -215,12 +240,12 @@ State queryRoute(const Candidate& c, Entry* e, int* http_code) {
 /** Leg a->b fits the aircraft: on the way between them, and not flying
  *  away from b. Checks needing coordinates the database lacks are skipped. */
 bool legFits(const Fix& f, const Airport& a, const Airport& b) {
-  if (a.has_pos && b.has_pos &&
-      !isPlausible(f.lat, f.lon, a.lat, a.lon, b.lat, b.lon)) {
+  if (a.hasPos() && b.hasPos() &&
+      !isPlausible(f.lat, f.lon, a.lat(), a.lon(), b.lat(), b.lon())) {
     return false;
   }
-  return !b.has_pos ||
-         headingConsistent(f.lat, f.lon, f.track_deg, f.gs_knots, b.lat, b.lon);
+  return !b.hasPos() || headingConsistent(f.lat, f.lon, f.track_deg, f.gs_knots,
+                                          b.lat(), b.lon());
 }
 
 /** Pick the leg (if any) that fits the aircraft right now. */
@@ -403,6 +428,14 @@ void lookupPending(const adsb::Aircraft* planes, size_t count,
 
   for (size_t i = 0; i < n_cands; ++i) {
     if (msSince(millis(), deadline_ms) >= 0) {
+      break;
+    }
+    if (!enoughMemoryForLookup()) {
+#if defined(ESP_PLATFORM)
+      Serial.printf("route: skipping lookups, low memory (free %u, largest block %u)\n",
+                    static_cast<unsigned>(ESP.getFreeHeap()),
+                    static_cast<unsigned>(ESP.getMaxAllocHeap()));
+#endif
       break;
     }
     // Fill a scratch entry outside the lock (the request takes a while).

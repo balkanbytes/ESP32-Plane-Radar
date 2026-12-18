@@ -284,6 +284,164 @@ size_t snapshotAircraft(Aircraft* out, size_t max_out,
   return count;
 }
 
+namespace {
+
+/** BodyStream with one byte of look-ahead, for walking the "ac" array. */
+class PeekStream {
+ public:
+  explicit PeekStream(services::http::BodyStream& in) : in_(in) {}
+  int read() {
+    if (pushed_ >= 0) {
+      const int c = pushed_;
+      pushed_ = -1;
+      return c;
+    }
+    return in_.read();
+  }
+  size_t readBytes(char* buf, size_t length) {
+    size_t n = 0;
+    while (n < length) {
+      const int c = read();
+      if (c < 0) {
+        break;
+      }
+      buf[n++] = static_cast<char>(c);
+    }
+    return n;
+  }
+  int peek() {
+    if (pushed_ < 0) {
+      pushed_ = in_.read();
+    }
+    return pushed_;
+  }
+  void skipSpace() {
+    while (peek() == ' ' || peek() == '\n' || peek() == '\r' || peek() == '\t') {
+      read();
+    }
+  }
+  /** Consume up to and including `pattern`; false if the body ends first. */
+  bool skipPast(const char* pattern) {
+    const size_t len = strlen(pattern);
+    size_t matched = 0;
+    while (matched < len) {
+      const int c = read();
+      if (c < 0) {
+        return false;
+      }
+      if (c == pattern[matched]) {
+        ++matched;
+      } else {
+        matched = (c == pattern[0]) ? 1 : 0;
+      }
+    }
+    return true;
+  }
+
+ private:
+  services::http::BodyStream& in_;
+  int pushed_ = -1;
+};
+
+struct FetchCtx {
+  Aircraft* out;
+  size_t count;
+};
+
+/** Fill one Aircraft from one "ac" element; false if it isn't drawable. */
+bool readAircraft(JsonObject plane, Aircraft* a) {
+  if (!plane["lat"].is<float>() || !plane["lon"].is<float>()) {
+    return false;
+  }
+  if (isOnGround(plane) && !config::kAdsbShowGroundAircraft) {
+    return false;
+  }
+  a->lat = plane["lat"].as<float>();
+  a->lon = plane["lon"].as<float>();
+  a->nose_deg = pickNoseHeading(plane);
+  a->track_deg = pickTrackHeading(plane);
+  a->gs_knots = pickGroundSpeed(plane);
+
+  // seen_pos: seconds since this position was measured. Use it as the
+  // dead-reckoning age offset, capped so a very stale fix isn't flung far.
+  float seen_pos = 0.0f;
+  readJsonFloat(plane, "seen_pos", &seen_pos);
+  if (seen_pos < 0.0f) seen_pos = 0.0f;
+  if (seen_pos > 30.0f) seen_pos = 30.0f;
+  a->pos_age_ms = static_cast<uint32_t>(seen_pos * 1000.0f);
+
+  fillTagFields(a, plane);
+  return true;
+}
+
+/**
+ * Walk {"ac":[ {...}, {...} ], ...} one aircraft at a time, so only one
+ * aircraft's JSON is in memory at once. Holding the whole response used up to
+ * ~30 KB on a busy evening -- on top of the TLS session, which on the C3 is
+ * what ran the heap out.
+ */
+bool parseAircraftStream(services::http::BodyStream& body, void* p) {
+  auto* ctx = static_cast<FetchCtx*>(p);
+  PeekStream in(body);
+  if (!in.skipPast("\"ac\"")) {
+    Serial.println("adsb: no \"ac\" list in response");
+    return false;
+  }
+  in.skipSpace();
+  if (in.read() != ':') {
+    return false;
+  }
+  in.skipSpace();
+  if (in.peek() == 'n') {
+    return true;  // "ac": null -- nothing in range
+  }
+  if (in.read() != '[') {
+    return false;
+  }
+
+  // Keep only the fields we render; the rest never reaches RAM.
+  JsonDocument filter;
+  for (const char* key :
+       {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
+        "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
+        "category", "squawk", "emergency", "dbFlags", "baro_rate",
+        "geom_rate"}) {
+    filter[key] = true;
+  }
+
+  JsonDocument doc;
+  for (;;) {
+    in.skipSpace();
+    if (in.peek() == ']') {
+      in.read();
+      return true;
+    }
+    if (in.peek() != '{') {
+      return false;
+    }
+    const DeserializationError err =
+        deserializeJson(doc, in, DeserializationOption::Filter(filter));
+    if (err) {
+      Serial.printf("adsb: JSON parse error: %s\n", err.c_str());
+      return false;
+    }
+    if (ctx->count < kMaxAircraft &&
+        readAircraft(doc.as<JsonObject>(), &ctx->out[ctx->count])) {
+      ++ctx->count;
+    }
+    in.skipSpace();
+    const int sep = in.read();
+    if (sep == ']') {
+      return true;
+    }
+    if (sep != ',') {
+      return false;
+    }
+  }
+}
+
+}  // namespace
+
 bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   const float dist_nm = kmToNauticalMiles(fetch_radius_km);
 
@@ -294,19 +452,12 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   url += "/dist/";
   url += String(dist_nm, 1);
 
-  // Keep only the fields we render; the rest never reaches RAM.
-  JsonDocument filter;
-  JsonObject f = filter["ac"].add<JsonObject>();
-  for (const char* key :
-       {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
-        "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
-        "category", "squawk", "emergency", "dbFlags", "baro_rate",
-        "geom_rate"}) {
-    f[key] = true;
-  }
-
-  JsonDocument doc;
-  const int code = services::http::getJson(url.c_str(), filter, doc);
+  // Parse into a local buffer, then publish atomically so a reader on another
+  // thread never sees a half-updated list. Static: this task is its only user,
+  // and it would otherwise take 4 KB of the task's stack.
+  static Aircraft parsed[kMaxAircraft];
+  FetchCtx ctx{parsed, 0};
+  const int code = services::http::getStream(url.c_str(), parseAircraftStream, &ctx);
   s_last_status = code;
   s_last_free_heap = ESP.getFreeHeap();
   if (code != HTTP_CODE_OK) {
@@ -315,46 +466,11 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
     return false;
   }
 
-  // Parse into a local buffer, then publish atomically so a reader on another
-  // thread never sees a half-updated list.
-  Aircraft parsed[kMaxAircraft];
-  size_t n = 0;
-  JsonArray ac = doc["ac"].as<JsonArray>();
-  if (!ac.isNull()) {
-    for (JsonObject plane : ac) {
-      if (n >= kMaxAircraft) {
-        break;
-      }
-      if (!plane["lat"].is<float>() || !plane["lon"].is<float>()) {
-        continue;
-      }
-      if (isOnGround(plane) && !config::kAdsbShowGroundAircraft) {
-        continue;
-      }
-
-      parsed[n].lat = plane["lat"].as<float>();
-      parsed[n].lon = plane["lon"].as<float>();
-      parsed[n].nose_deg = pickNoseHeading(plane);
-      parsed[n].track_deg = pickTrackHeading(plane);
-      parsed[n].gs_knots = pickGroundSpeed(plane);
-
-      // seen_pos: seconds since this position was measured. Use it as the
-      // dead-reckoning age offset, capped so a very stale fix isn't flung far.
-      float seen_pos = 0.0f;
-      readJsonFloat(plane, "seen_pos", &seen_pos);
-      if (seen_pos < 0.0f) seen_pos = 0.0f;
-      if (seen_pos > 30.0f) seen_pos = 30.0f;
-      parsed[n].pos_age_ms = static_cast<uint32_t>(seen_pos * 1000.0f);
-
-      fillTagFields(&parsed[n], plane);
-      ++n;
-    }
-  }
-
-  publish(parsed, n);
-  Serial.printf("adsb: %u aircraft, free heap %u (min %u), task stack left %u\n",
-                static_cast<unsigned>(n), static_cast<unsigned>(ESP.getFreeHeap()),
+  publish(parsed, ctx.count);
+  Serial.printf("adsb: %u aircraft, free heap %u (min %u, largest block %u), task stack left %u\n",
+                static_cast<unsigned>(ctx.count), static_cast<unsigned>(ESP.getFreeHeap()),
                 static_cast<unsigned>(ESP.getMinFreeHeap()),
+                static_cast<unsigned>(ESP.getMaxAllocHeap()),
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   return true;
 }

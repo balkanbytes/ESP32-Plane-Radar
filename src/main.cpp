@@ -150,7 +150,9 @@ void setup() {
 
   // Start the background ADS-B fetch (pinned to core 0, away from the render
   // loop on core 1). It checks Wi-Fi state each cycle.
-  xTaskCreatePinnedToCore(adsbFetchTask, "adsb", 16384, nullptr, 1, nullptr, 0);
+  // 9 KB: the parse buffer is static now; TLS handshakes peaked at ~4.5 KB of
+  // stack (16 KB left half of it unused, and that 16 KB came out of the heap).
+  xTaskCreatePinnedToCore(adsbFetchTask, "adsb", 9216, nullptr, 1, nullptr, 0);
 }
 
 void loop() {

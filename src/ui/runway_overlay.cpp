@@ -3,6 +3,7 @@
 #include <lgfx/v1/lgfx_fonts.hpp>
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
 
@@ -17,14 +18,16 @@ namespace {
 
 constexpr float kKmPerDeg = 111.0f;
 constexpr float kDegToRad = 3.14159265f / 180.0f;
-constexpr size_t kMaxAirportLabels = 32;
+/** Labeled airports per frame (Boston at the widest range has a handful). */
+constexpr size_t kMaxAirportLabels = 16;
 
 /** Airport label boxes drawn this frame (aircraft tags steer around them). */
 LabelBox s_label_boxes[kMaxAirportLabels];
 size_t s_label_box_count = 0;
 
-bool s_in_range[data::large_airports::kAirportCount];
-bool s_label_pending[data::large_airports::kAirportCount];
+// One bit per airport (bool arrays were 2.3 KB of RAM).
+std::bitset<data::large_airports::kAirportCount> s_in_range;
+std::bitset<data::large_airports::kAirportCount> s_label_pending;
 
 bool s_runway_label_ready = false;
 bool s_runway_label_use_vlw = false;
@@ -477,10 +480,8 @@ void drawLargeAirportRunways(lgfx::LGFXBase& gfx) {
   static AirportRunways labels[kMaxAirportLabels];
   size_t label_count = 0;
 
-  for (size_t i = 0; i < data::large_airports::kAirportCount; ++i) {
-    s_in_range[i] = false;
-    s_label_pending[i] = false;
-  }
+  s_in_range.reset();
+  s_label_pending.reset();
 
   for (size_t i = 0; i < data::large_airports::kRunwayCount; ++i) {
     const auto& rw = data::large_airports::kRunways[i];

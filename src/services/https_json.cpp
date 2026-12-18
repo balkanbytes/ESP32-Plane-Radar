@@ -108,9 +108,24 @@ using BodyReader = BodyFramer<PollingSocketSource>;
 
 void setPollFn(PollFn fn) { s_poll_fn = fn; }
 
-int getJson(const char* url, const JsonDocument& filter, JsonDocument& doc) {
-  doc.clear();
+namespace {
 
+/** BodyStream over the framer, so parsers don't see the template. */
+class FramedBody : public BodyStream {
+ public:
+  explicit FramedBody(BodyReader& r) : r_(r) {}
+  int read() override { return r_.read(); }
+  size_t readBytes(char* buf, size_t length) override {
+    return r_.readBytes(buf, length);
+  }
+
+ private:
+  BodyReader& r_;
+};
+
+}  // namespace
+
+int getStream(const char* url, BodyParser parser, void* ctx) {
   WiFiClientSecure client;
   client.setInsecure();
   client.setHandshakeTimeout(kHandshakeTimeoutS);
@@ -150,24 +165,47 @@ int getJson(const char* url, const JsonDocument& filter, JsonDocument& doc) {
 
   PollingSocketSource source(http, *stream, millis() + kRequestTimeoutMs);
   BodyReader body(source, framing, http.getSize());
-  const DeserializationError err =
-      deserializeJson(doc, body, DeserializationOption::Filter(filter));
-  // Read off the terminating chunk the parser stopped short of, so the socket
-  // sits at the end of the message. Not needed while every fetch builds its own
-  // connection, but a prerequisite for ever reusing one.
+  FramedBody framed(body);
+  const bool ok = parser(framed, ctx);
+  // Read off whatever the parser stopped short of, so the socket sits at the
+  // end of the message.
   body.drain();
   http.end();
-  if (err) {
+  if (!ok) {
     if (body.framingError()) {
       Serial.println("https: malformed chunked body");
     } else if (body.bytesRead() == 0) {
       Serial.println("https: empty response");
-    } else {
-      Serial.printf("https: JSON parse error: %s\n", err.c_str());
     }
     return kJsonParseError;
   }
   return HTTP_CODE_OK;
+}
+
+namespace {
+
+struct JsonParseCtx {
+  const JsonDocument* filter;
+  JsonDocument* doc;
+};
+
+bool parseWholeJson(BodyStream& body, void* p) {
+  auto* c = static_cast<JsonParseCtx*>(p);
+  const DeserializationError err =
+      deserializeJson(*c->doc, body, DeserializationOption::Filter(*c->filter));
+  if (err) {
+    Serial.printf("https: JSON parse error: %s\n", err.c_str());
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+int getJson(const char* url, const JsonDocument& filter, JsonDocument& doc) {
+  doc.clear();
+  JsonParseCtx ctx{&filter, &doc};
+  return getStream(url, parseWholeJson, &ctx);
 }
 
 }  // namespace services::http
