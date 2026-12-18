@@ -7,36 +7,35 @@
 <script type="module" src="esp-web-tools/install-button.js"></script>
 <style>
   body { margin: 0; background: #0b0f14; color: #e6e6e6; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 48px; }
-  h1 { font-size: 30px; margin: 0 0 6px; }
-  p.lead { margin: 0 0 20px; color: #b8c0c8; }
-  img { width: 100%; height: auto; margin: 8px 0 24px; }
-  img.photo { display: block; max-width: 340px; margin: 8px auto 24px; border-radius: 10px; }
+  main { max-width: 640px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 30px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 24px 0 6px; }
+  p { margin: 8px 0 16px; }
+  img { width: 100%; height: auto; margin: 0 0 8px; }
   ol { padding-left: 22px; }
-  li { margin-bottom: 10px; }
-  .install { margin: 24px 0 28px; }
-  .install button { font: inherit; font-size: 20px; font-weight: 600; padding: 12px 36px; border: 0; border-radius: 8px; background: #2e7d32; color: #fff; cursor: pointer; }
-  .install button:hover { background: #388e3c; }
-  .note { background: #1a222c; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  li { margin-bottom: 9px; }
+  .install { margin: 16px 0 22px; }
+  .install button { font: inherit; font-size: 19px; font-weight: 600; padding: 10px 36px; border: 0; border-radius: 7px; background: #237435; color: #fff; cursor: pointer; }
+  .install button:hover { background: #287c3a; }
+  .note { background: #1a222c; padding: 12px 16px; margin: 12px 0; border-radius: 6px; }
+  .warning { border-left: 3px solid #efb955; }
   a { color: #8ec9ff; }
-  small { color: #8a949e; }
+  small { color: #acb5be; }
 </style>
 </head>
 <body>
 <main>
   <h1>Plane Radar</h1>
-  <p class="lead">Puts the Plane Radar firmware on an ESP32-C3 Super Mini. Works in Chrome or Edge on a Windows 10 or 11 PC or a Mac. Edge is already on every Windows PC.</p>
-  <img src="c3-screens.png" alt="Three radar screens: normal traffic, a nearby plane with its flight card, and an emergency">
-
-  <p>First close any program that talks to USB gadgets, like Betaflight, ExpressLRS Configurator, Cura or the Arduino IDE. Only one program can use the board at a time.</p>
+  <p>For the <strong>ESP32-C3 Super Mini</strong> with a 1.28" GC9A01 display.
+    <a href="https://github.com/balkanbytes/ESP32-Plane-Radar#1-wire-the-display">Check the wiring</a></p>
+  <img src="c3-screens.png" alt="Sample traffic, a flight card for a nearby plane and an emergency squawk">
+  <p class="note warning">Installing erases the board, including Wi-Fi and location settings. If you're updating, copy your coordinates and note your settings first.</p>
   <ol>
-    <li>Plug the board into this computer with a USB-C cable. If your Mac asks whether to allow the accessory to connect, click Allow.</li>
-    <li>Click Install below. A list pops up: pick the board and click Connect.<br>
-      On Windows it's <b>USB Serial Device (COM…)</b> or <b>USB JTAG/serial debug unit (COM…)</b>. On a Mac it's <b>USB JTAG/serial debug unit</b>. Not sure which one? Unplug the board and watch which one disappears.</li>
-    <li>In the window that opens, click <b>Install Plane Radar</b>, then <b>Install</b> to confirm. It takes about a minute.</li>
-    <li>When it says it's done, close the window, unplug the board and plug it back in.</li>
+    <li>Use Chrome or Edge on a Windows 10 or 11 PC or a Mac. Edge comes with Windows. Close any program using the board's USB port, like Betaflight, ExpressLRS Configurator or the Arduino IDE.</li>
+    <li>Plug the board in with a USB-C data cable. On a Mac, click <strong>Allow</strong> if prompted.</li>
+    <li>Click <strong>Install</strong> below. Choose <strong>USB JTAG/serial debug unit</strong> or <strong>USB Serial Device (COM…)</strong> and click <strong>Connect</strong>. If in doubt, unplug the board to see which port disappears, then plug it back in.</li>
+    <li>Choose <strong>Install Plane Radar</strong>, then <strong>Install</strong>. Wait for <strong>Installation complete!</strong> before unplugging.</li>
   </ol>
-
   <div class="install">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">Install</button>
@@ -44,16 +43,14 @@
       <div slot="not-allowed" class="note">This page has to be opened over https to work.</div>
     </esp-web-install-button>
   </div>
-
-  <div class="note">
-    <b>Board not in the list?</b> Try another cable (some only charge) or another USB port. Still nothing? Hold the BOOT button on the board while you plug it in, then click Install again.
-  </div>
-
-  <p>After it restarts, set it up from your phone: join the Wi-Fi network <b>PlaneRadar-Setup</b>, pick your home Wi-Fi, and paste your location from Google Maps.</p>
-  <p>To update later, do the same thing again. Your Wi-Fi and settings stay.</p>
-
-  <p><a href="https://github.com/balkanbytes/ESP32-Plane-Radar">Full instructions, parts list and wiring</a></p>
-  <p><small>Based on <a href="https://github.com/MatixYo/ESP32-Plane-Radar">ESP32 Plane Radar</a> by MatixYo. Flight data from <a href="https://adsb.fi">adsb.fi</a>. Installer: <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a>.</small></p>
+  <h2>If the board won't connect</h2>
+  <p>Try a different cable and USB port. Some cables only charge. If that doesn't help, unplug the board, hold <strong>BOOT</strong> while plugging it back in, then release <strong>BOOT</strong> and try again.</p>
+  <h2>After installation</h2>
+  <p>Unplug the board and plug it back in without pressing any buttons. Look for the yellow <strong>Wi-Fi setup</strong> screen.</p>
+  <p>Copy your coordinates from Maps first. On your phone, join <strong>PlaneRadar-Setup</strong> and stay connected even if it says there's no internet. If the setup page doesn't open, type <strong>http://192.168.4.1</strong> in your phone's browser.</p>
+  <p>Tap <strong>Configure WiFi</strong>, choose your 2.4 GHz network and enter the password. Paste your coordinates into <strong>Home location (lat, lon)</strong> and tap <strong>Save</strong>.</p>
+  <p><a href="https://github.com/balkanbytes/ESP32-Plane-Radar#3-set-your-location-and-wi-fi">Setup, controls and troubleshooting</a></p>
+  <p><small>Based on <a href="https://github.com/MatixYo/ESP32-Plane-Radar">MatixYo's Plane Radar</a>. Flight data from <a href="https://adsb.fi">adsb.fi</a>. USB installer by <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a>.</small></p>
 </main>
 </body>
 </html>
