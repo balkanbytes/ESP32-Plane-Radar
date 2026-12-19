@@ -103,19 +103,31 @@ ApplyResult applyFields(const Profile& old, const char* ssid_in, const char* pas
   return r;
 }
 
-size_t planAttempts(bool has_home, bool has_second, Seen home_seen, Seen second_seen,
-                    uint8_t full_tries, Attempt out[2]) {
+bool homeFirst(NetScan home, NetScan second) {
+  if (home.seen == Seen::kYes && second.seen == Seen::kYes) {
+    return home.rssi >= kWeakRssiDbm || home.rssi >= second.rssi;
+  }
+  return rank(home.seen) <= rank(second.seen);
+}
+
+size_t planAttempts(bool has_home, bool has_second, NetScan home, NetScan second,
+                    uint8_t full_tries, uint8_t rounds, Attempt* out, size_t out_cap) {
+  if (out_cap == 0) {
+    return 0;
+  }
+  if (has_home != has_second) {
+    out[0] = {has_home ? Network::kHome : Network::kSecond, full_tries};
+    return 1;
+  }
+  if (!has_home) {
+    return 0;
+  }
+  const Network first = homeFirst(home, second) ? Network::kHome : Network::kSecond;
+  const Network other = first == Network::kHome ? Network::kSecond : Network::kHome;
   size_t n = 0;
-  if (has_home) {
-    out[n++] = {Network::kHome, home_seen == Seen::kNo ? uint8_t{1} : full_tries};
-  }
-  if (has_second) {
-    out[n++] = {Network::kSecond, second_seen == Seen::kNo ? uint8_t{1} : full_tries};
-  }
-  if (n == 2 && rank(second_seen) < rank(home_seen)) {
-    const Attempt first = out[0];
-    out[0] = out[1];
-    out[1] = first;
+  for (uint8_t r = 0; r < rounds && n + 2 <= out_cap; ++r) {
+    out[n++] = {first, 1};
+    out[n++] = {other, 1};
   }
   return n;
 }

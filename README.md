@@ -104,7 +104,7 @@ The radar can remember a second network, like your phone's hotspot, with its own
 
 1. Turn on your phone's hotspot. On an iPhone, turn on **Maximize Compatibility** in Settings > Personal Hotspot. The radar only uses 2.4 GHz. On Android, set the hotspot band to 2.4 GHz.
 2. Open http://plane-radar.local and tap **Configure WiFi**. Leave **SSID** and **Password** at the top empty so your home Wi-Fi stays as it is.
-3. Under **Second network**, pick your hotspot from the list or type its name exactly as your phone shows it. Enter the hotspot password and paste the field's coordinates. Tap **Save**.
+3. Under **Second network**, pick your hotspot from the dropdown, or type its name exactly as your phone shows it if it isn't listed. Enter the hotspot password and paste the field's coordinates. Tap **Save**.
 4. At the field, turn on the hotspot first, then plug in the radar. Keep the hotspot screen open on an iPhone until the radar connects.
 
 If the hotspot drops for a while, the radar keeps trying it. To remove the second network, clear its name and save. Holding BOOT for three seconds clears it too.

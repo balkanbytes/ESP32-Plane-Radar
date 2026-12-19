@@ -144,14 +144,18 @@ WiFiManagerParameter s_wifi2_head(
 constexpr int kWifi2SsidParamLen = 200;  // 32-byte name, HTML-escaped for prefill
 WiFiManagerParameter s_param_wifi2_ssid(
     "wifi2_ssid", "Network name", "", kWifi2SsidParamLen,
-    "type='text' list='wifi2_nets' autocomplete='off' autocapitalize='none' "
-    "autocorrect='off' spellcheck='false'");
-// Offers the networks listed at the top of the Configure WiFi page.
+    "type='text' autocomplete='off' autocapitalize='none' autocorrect='off' "
+    "spellcheck='false'");
+// Dropdown of the networks listed at the top of the Configure WiFi page; picking
+// one fills the name box. Hidden on pages without a network list.
 WiFiManagerParameter s_wifi2_list(
-    "<datalist id='wifi2_nets'></datalist><script>(function(){var d=document."
-    "getElementById('wifi2_nets');document.querySelectorAll('[data-ssid]').forEach("
-    "function(a){var o=document.createElement('option');o.value=a.getAttribute("
-    "'data-ssid');d.appendChild(o);});})();</script>");
+    "<select id='wifi2_pick' style='display:none;width:100%;margin:4px 0 8px' "
+    "onchange=\"if(this.value)document.getElementById('wifi2_ssid').value=this.value\">"
+    "<option value=''>Or pick a network the radar can see</option></select><script>"
+    "(function(){var s=document.getElementById('wifi2_pick');document."
+    "querySelectorAll('[data-ssid]').forEach(function(a){var o=document.createElement("
+    "'option');o.value=o.text=a.getAttribute('data-ssid');s.appendChild(o);});"
+    "if(s.options.length>1)s.style.display='block';})();</script>");
 char s_wifi2_pass_attrs[128] = "type='password' autocomplete='new-password'";
 WiFiManagerParameter s_param_wifi2_pass("wifi2_pass", "Password", "", 64,
                                         s_wifi2_pass_attrs);
@@ -465,11 +469,23 @@ void startStaConnect(const String& ssid, const String& pass) {
   }
 }
 
-bool waitForLinkWithUi(const char* ssid_for_ui, unsigned long attempt_ms) {
-  const unsigned long deadline = millis() + attempt_ms;
+bool waitForLinkWithUi(const char* ssid_for_ui, unsigned long attempt_ms,
+                       bool give_up_early = false) {
+  const unsigned long start = millis();
+  const unsigned long deadline = start + attempt_ms;
   while (millis() < deadline) {
     if (wifiLinkUp()) {
       return true;
+    }
+    if (give_up_early && millis() - start >= config::kWifiGiveUpCheckMs) {
+      // The driver scanned and the network isn't there, or the password was
+      // refused: move on to the other network instead of waiting out the try.
+      const wl_status_t st = WiFi.status();
+      if (st == WL_NO_SSID_AVAIL || st == WL_CONNECT_FAILED) {
+        Serial.printf("WiFi: %s %s\n", ssid_for_ui,
+                      st == WL_NO_SSID_AVAIL ? "not found" : "refused the password");
+        return false;
+      }
     }
     bootButtonPollLongPress();
     statusScreenConnectingTick();
@@ -479,7 +495,9 @@ bool waitForLinkWithUi(const char* ssid_for_ui, unsigned long attempt_ms) {
 }
 
 bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui,
-                      uint8_t tries = config::kWifiConnectAttempts) {
+                      uint8_t tries = config::kWifiConnectAttempts,
+                      unsigned long attempt_ms = config::kWifiConnectAttemptMs,
+                      bool give_up_early = false) {
   if (wifiLinkUp()) {
     return true;
   }
@@ -499,7 +517,7 @@ bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui,
 
     startStaConnect(ssid, pass);
 
-    if (waitForLinkWithUi(ui_ssid, config::kWifiConnectAttemptMs)) {
+    if (waitForLinkWithUi(ui_ssid, attempt_ms, give_up_early)) {
       return true;
     }
   }
@@ -541,7 +559,9 @@ bool readStoredHome(String* ssid_out, String* pass_out) {
   return true;
 }
 
-bool connectSecond(bool show_ui, uint8_t tries) {
+bool connectSecond(bool show_ui, uint8_t tries,
+                   unsigned long attempt_ms = config::kWifiConnectAttemptMs,
+                   bool give_up_early = false) {
   const services::second_network::Profile& wifi2 = services::second_network::profile();
   if (!s_on_second) {
     // Fresh start so the storage mode applies before anything is set.
@@ -550,7 +570,8 @@ bool connectSecond(bool show_ui, uint8_t tries) {
     delay(100);
   }
   s_on_second = true;
-  if (tryConnectWithUi(String(wifi2.ssid), String(wifi2.pass), show_ui, tries)) {
+  if (tryConnectWithUi(String(wifi2.ssid), String(wifi2.pass), show_ui, tries, attempt_ms,
+                       give_up_early)) {
     return true;
   }
   s_on_second = false;
@@ -560,9 +581,11 @@ bool connectSecond(bool show_ui, uint8_t tries) {
   return false;
 }
 
-bool connectHome(const String& ssid, const String& pass, bool show_ui, uint8_t tries) {
+bool connectHome(const String& ssid, const String& pass, bool show_ui, uint8_t tries,
+                 unsigned long attempt_ms = config::kWifiConnectAttemptMs,
+                 bool give_up_early = false) {
   s_on_second = false;
-  return tryConnectWithUi(ssid, pass, show_ui, tries);
+  return tryConnectWithUi(ssid, pass, show_ui, tries, attempt_ms, give_up_early);
 }
 
 /** Reconnect to whichever network the radar was on. On the second network it
@@ -581,16 +604,31 @@ bool connectSavedNetwork(bool show_ui) {
   return connectHome(ssid, pass, show_ui, config::kWifiConnectAttempts);
 }
 
-services::second_network::Seen seenIn(int count, const String& ssid) {
+services::second_network::NetScan scanFor(int count, const String& ssid) {
+  using services::second_network::Seen;
   if (count < 0) {
-    return services::second_network::Seen::kUnknown;
+    return {Seen::kUnknown, 0};
   }
+  services::second_network::NetScan best = {Seen::kNo, -127};
   for (int i = 0; i < count; ++i) {
-    if (WiFi.SSID(i) == ssid) {
-      return services::second_network::Seen::kYes;
+    if (WiFi.SSID(i) == ssid && WiFi.RSSI(i) > best.rssi) {
+      best = {Seen::kYes, static_cast<int>(WiFi.RSSI(i))};
     }
   }
-  return services::second_network::Seen::kNo;
+  return best;
+}
+
+const char* describe(services::second_network::NetScan n) {
+  static char buf[2][24];
+  static uint8_t which = 0;
+  which ^= 1;
+  if (n.seen == services::second_network::Seen::kYes) {
+    snprintf(buf[which], sizeof(buf[which]), "%d dBm", n.rssi);
+  } else {
+    snprintf(buf[which], sizeof(buf[which]), "%s",
+             n.seen == services::second_network::Seen::kNo ? "not seen" : "unknown");
+  }
+  return buf[which];
 }
 
 /** Boot: try the saved networks, the ones in range first. */
@@ -606,27 +644,33 @@ bool connectBestNetwork() {
   const bool has_second = services::second_network::configured() &&
                           !(has_home && home_ssid == String(wifi2.ssid));
 
-  Seen home_seen = Seen::kUnknown;
-  Seen second_seen = Seen::kUnknown;
+  services::second_network::NetScan home_scan = {Seen::kUnknown, 0};
+  services::second_network::NetScan second_scan = {Seen::kUnknown, 0};
   if (has_home && has_second) {
     statusScreenConnectingBegin("Wi-Fi");
     prepareSta();
     const int count = WiFi.scanNetworks(false, false);
-    home_seen = seenIn(count, home_ssid);
-    second_seen = seenIn(count, String(wifi2.ssid));
+    home_scan = scanFor(count, home_ssid);
+    second_scan = scanFor(count, String(wifi2.ssid));
     WiFi.scanDelete();
     Serial.printf("WiFi scan: %d networks; home %s, second %s\n", count,
-                  home_seen == Seen::kYes ? "in range" : "not seen",
-                  second_seen == Seen::kYes ? "in range" : "not seen");
+                  describe(home_scan), describe(second_scan));
   }
 
-  Attempt plan[2];
+  // Two networks: short alternating tries that give up early on a missing
+  // network. One network: the usual three full tries.
+  const bool dual = has_home && has_second;
+  Attempt plan[services::second_network::kMaxAttempts];
   const size_t n = services::second_network::planAttempts(
-      has_home, has_second, home_seen, second_seen, config::kWifiConnectAttempts, plan);
+      has_home, has_second, home_scan, second_scan, config::kWifiConnectAttempts,
+      config::kWifiConnectAttempts, plan, services::second_network::kMaxAttempts);
+  const unsigned long attempt_ms =
+      dual ? config::kWifiDualAttemptMs : config::kWifiConnectAttemptMs;
   for (size_t i = 0; i < n; ++i) {
-    const bool ok = plan[i].network == Network::kSecond
-                        ? connectSecond(true, plan[i].tries)
-                        : connectHome(home_ssid, home_pass, true, plan[i].tries);
+    const bool ok =
+        plan[i].network == Network::kSecond
+            ? connectSecond(true, plan[i].tries, attempt_ms, dual)
+            : connectHome(home_ssid, home_pass, true, plan[i].tries, attempt_ms, dual);
     if (ok) {
       return true;
     }

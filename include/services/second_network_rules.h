@@ -43,17 +43,34 @@ ApplyResult applyFields(const Profile& old, const char* ssid_in, const char* pas
 enum class Network : uint8_t { kHome, kSecond };
 enum class Seen : int8_t { kUnknown = -1, kNo = 0, kYes = 1 };
 
+/** What the boot scan found for one network. rssi (dBm) only counts when seen. */
+struct NetScan {
+  Seen seen;
+  int rssi;
+};
+
+/** Below this, home is treated as "barely there" (say, from the driveway). */
+constexpr int kWeakRssiDbm = -75;
+
 struct Attempt {
   Network network;
   uint8_t tries;
 };
 
-/** Order of networks to try at boot. Networks seen in the scan go first, then
- *  ones not checked, then ones not seen; home wins ties. A network that wasn't
- *  seen still gets one try (a phone hotspot may not answer scans).
- *  Returns how many entries were written to out (0 to 2). */
-size_t planAttempts(bool has_home, bool has_second, Seen home_seen, Seen second_seen,
-                    uint8_t full_tries, Attempt out[2]);
+constexpr size_t kMaxAttempts = 8;
+
+/** True if home should be tried before the second network: home wins unless
+ *  the scan says it's missing or weak and the second network is a better bet. */
+bool homeFirst(NetScan home, NetScan second);
+
+/** Networks to try at boot, in order.
+ *  - One network: a single entry with full_tries (unchanged behaviour).
+ *  - Two networks: `rounds` rounds of one try each, alternating, starting with
+ *    homeFirst()'s pick, so a network that won't take the radar (out of range,
+ *    blocked, wrong password) only holds things up for one try at a time.
+ *  Returns how many entries were written (at most out_cap). */
+size_t planAttempts(bool has_home, bool has_second, NetScan home, NetScan second,
+                    uint8_t full_tries, uint8_t rounds, Attempt* out, size_t out_cap);
 
 /** Escapes & < > ' " for an HTML attribute. Returns false (and writes an empty
  *  string) if the result doesn't fit in out_size bytes. */

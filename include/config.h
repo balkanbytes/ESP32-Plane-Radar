@@ -17,6 +17,10 @@ constexpr char kPortalHostUrl[] = "plane-radar.local";
 /** Per-attempt STA connect wait (ms); retried kWifiConnectAttempts times. */
 constexpr unsigned long kWifiConnectAttemptMs = 15000;
 constexpr uint8_t kWifiConnectAttempts = 3;
+/** With a second network saved: each boot try is this long, alternating between
+ *  the two, and a try ends early once the network is reported missing. */
+constexpr unsigned long kWifiDualAttemptMs = 10000;
+constexpr unsigned long kWifiGiveUpCheckMs = 2000;  // ignore status this early in a try
 constexpr unsigned long kWifiPortalTimeoutSec = 0;  // 0 = no timeout while configuring
 constexpr unsigned long kWifiConnectingFrameMs = 50;
 /** Wait after disconnect before reconnecting (avoids portal on brief drops). */
