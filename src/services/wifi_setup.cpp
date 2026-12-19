@@ -80,6 +80,13 @@ bool s_wm_configured = false;
  *  flash is never overwritten by the second one. */
 bool s_on_second = false;
 
+/** Home network credentials, read from flash at boot (and refreshed whenever the
+ *  radar is on the home network). While on the second network the driver's
+ *  config holds the hotspot, so reconnects use this copy to find home again. */
+String s_home_ssid;
+String s_home_pass;
+bool s_home_known = false;
+
 void ensureWifiManager();
 void startLanWebPortal();
 void stopLanWebPortal();
@@ -277,6 +284,12 @@ void onPreSaveWifi() {
   Serial.println("New home Wi-Fi entered while on the second network");
 }
 
+/** WiFiManager connected to a newly entered home network. */
+void onWifiSaved() {
+  s_on_second = false;
+  services::location::useHome();
+}
+
 void attachPortalParams(WiFiManager& wm) {
   refreshPortalParamValues();
   wm.addParameter(&s_param_loc);
@@ -296,6 +309,7 @@ void attachPortalParams(WiFiManager& wm) {
   wm.addParameter(&s_param_wifi2_loc);
   wm.setSaveParamsCallback(onPortalParamsSaved);
   wm.setPreSaveConfigCallback(onPreSaveWifi);
+  wm.setSaveConfigCallback(onWifiSaved);
   // Keep the settings on the Wi-Fi page for first-time setup ("custom" does not
   // move them off it the way the "param" menu id does), and add a Setup button
   // that opens /param: same fields, saved without reconnecting Wi-Fi.
@@ -559,6 +573,24 @@ bool readStoredHome(String* ssid_out, String* pass_out) {
   return true;
 }
 
+void rememberHome(const String& ssid, const String& pass) {
+  s_home_ssid = ssid;
+  s_home_pass = pass;
+  s_home_known = ssid.length() > 0;
+}
+
+/** Re-read the home network from the driver; only valid while on home. */
+void refreshHomeFromDriver() {
+  if (s_on_second) {
+    return;
+  }
+  String ssid;
+  String pass;
+  if (readStoredHome(&ssid, &pass)) {
+    rememberHome(ssid, pass);
+  }
+}
+
 bool connectSecond(bool show_ui, uint8_t tries,
                    unsigned long attempt_ms = config::kWifiConnectAttemptMs,
                    bool give_up_early = false) {
@@ -588,22 +620,6 @@ bool connectHome(const String& ssid, const String& pass, bool show_ui, uint8_t t
   return tryConnectWithUi(ssid, pass, show_ui, tries, attempt_ms, give_up_early);
 }
 
-/** Reconnect to whichever network the radar was on. On the second network it
- *  stays on it (and keeps that location) until the next boot, even if the
- *  hotspot is gone for a while. */
-bool connectSavedNetwork(bool show_ui) {
-  if (s_on_second) {
-    const services::second_network::Profile& wifi2 = services::second_network::profile();
-    return tryConnectWithUi(String(wifi2.ssid), String(wifi2.pass), show_ui);
-  }
-  String ssid;
-  String pass;
-  if (!readStoredHome(&ssid, &pass)) {
-    return false;
-  }
-  return connectHome(ssid, pass, show_ui, config::kWifiConnectAttempts);
-}
-
 services::second_network::NetScan scanFor(int count, const String& ssid) {
   using services::second_network::Seen;
   if (count < 0) {
@@ -631,26 +647,33 @@ const char* describe(services::second_network::NetScan n) {
   return buf[which];
 }
 
-/** Boot: try the saved networks, the ones in range first. */
-bool connectBestNetwork() {
+/** Try the saved networks, the ones in range first (see planAttempts). Used at
+ *  boot and when the connection drops, so the radar falls back to whichever
+ *  saved network is around. */
+bool connectPlanned(bool show_ui) {
   using services::second_network::Attempt;
   using services::second_network::Network;
   using services::second_network::Seen;
 
-  String home_ssid;
-  String home_pass;
-  const bool has_home = readStoredHome(&home_ssid, &home_pass);
+  const bool has_home = s_home_known;
   const services::second_network::Profile& wifi2 = services::second_network::profile();
   const bool has_second = services::second_network::configured() &&
-                          !(has_home && home_ssid == String(wifi2.ssid));
+                          !(has_home && s_home_ssid == String(wifi2.ssid));
 
   services::second_network::NetScan home_scan = {Seen::kUnknown, 0};
   services::second_network::NetScan second_scan = {Seen::kUnknown, 0};
-  if (has_home && has_second) {
-    statusScreenConnectingBegin("Wi-Fi");
+  const bool dual = has_home && has_second;
+  if (dual) {
+    // Stop any background reconnect so the scan isn't refused as busy.
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(100);
+    if (show_ui) {
+      statusScreenConnectingBegin("Wi-Fi");
+    }
     prepareSta();
     const int count = WiFi.scanNetworks(false, false);
-    home_scan = scanFor(count, home_ssid);
+    home_scan = scanFor(count, s_home_ssid);
     second_scan = scanFor(count, String(wifi2.ssid));
     WiFi.scanDelete();
     Serial.printf("WiFi scan: %d networks; home %s, second %s\n", count,
@@ -659,7 +682,6 @@ bool connectBestNetwork() {
 
   // Two networks: short alternating tries that give up early on a missing
   // network. One network: the usual three full tries.
-  const bool dual = has_home && has_second;
   Attempt plan[services::second_network::kMaxAttempts];
   const size_t n = services::second_network::planAttempts(
       has_home, has_second, home_scan, second_scan, config::kWifiConnectAttempts,
@@ -669,21 +691,51 @@ bool connectBestNetwork() {
   for (size_t i = 0; i < n; ++i) {
     const bool ok =
         plan[i].network == Network::kSecond
-            ? connectSecond(true, plan[i].tries, attempt_ms, dual)
-            : connectHome(home_ssid, home_pass, true, plan[i].tries, attempt_ms, dual);
+            ? connectSecond(show_ui, plan[i].tries, attempt_ms, dual)
+            : connectHome(s_home_ssid, s_home_pass, show_ui, plan[i].tries, attempt_ms,
+                          dual);
     if (ok) {
       return true;
     }
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
-    delay(100);
+    if (dual) {
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+      delay(100);
+    }
   }
   return false;
+}
+
+/** Boot: read the home network from flash before anything else touches the
+ *  driver's settings, then try the saved networks. */
+bool connectBestNetwork() {
+  String ssid;
+  String pass;
+  if (readStoredHome(&ssid, &pass)) {
+    rememberHome(ssid, pass);
+  }
+  return connectPlanned(true);
+}
+
+/** After a dropout: same choice as at boot, so a radar on the hotspot goes back
+ *  to home Wi-Fi when the hotspot goes away (and the other way round). */
+bool connectSavedNetwork(bool show_ui) {
+  if (!s_on_second) {
+    // On (or after) home: the driver holds the current home network, including
+    // one just changed on Configure WiFi. On the hotspot, use the boot copy.
+    String ssid;
+    String pass;
+    if (readStoredHome(&ssid, &pass)) {
+      rememberHome(ssid, pass);
+    }
+  }
+  return connectPlanned(show_ui);
 }
 
 /** Log the connection and center on the right location for it. */
 void onConnected() {
   applyActiveLocation();
+  refreshHomeFromDriver();
   Serial.printf("Connected: %s  IP %s%s\n", WiFi.SSID().c_str(),
                 WiFi.localIP().toString().c_str(),
                 s_on_second ? "  (second network)" : "");
@@ -783,7 +835,12 @@ void wifiResetCredentialsAndReboot() {
 bool wifiReconnect() {
   initBootButton();
   Serial.println("WiFi reconnecting...");
-  return connectSavedNetwork(true);
+  if (!connectSavedNetwork(true)) {
+    return false;
+  }
+  WiFi.setAutoReconnect(true);
+  onConnected();
+  return true;
 }
 
 void wifiLoop() {

@@ -107,7 +107,7 @@ The radar can remember a second network, like your phone's hotspot, with its own
 3. Under **Second network**, pick your hotspot from the dropdown, or type its name exactly as your phone shows it if it isn't listed. Enter the hotspot password and paste the field's coordinates. Tap **Save**.
 4. At the field, turn on the hotspot first, then plug in the radar. Keep the hotspot screen open on an iPhone until the radar connects.
 
-If the hotspot drops for a while, the radar keeps trying it. To remove the second network, clear its name and save. Holding BOOT for three seconds clears it too.
+If the network it's on goes away, the radar switches to the other one and re-centers. It won't leave a network that still works, so if both are around, unplugging it and plugging it back in picks home. To remove the second network, clear its name and save. Holding BOOT for three seconds clears it too.
 
 ## If something looks wrong
 
