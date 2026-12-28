@@ -142,17 +142,19 @@ constexpr int kHighlightRingPx = 1;
 #endif  // BOARD_CROWPANEL21
 
 /**
- * Radar sweep: a beam turning clockwise from north once every kSweepPeriodMs,
- * with a green afterglow fading over kSweepTrailDeg behind it. Drawn under the
- * rings, runways and aircraft. Pure green (R == B) so the panel's red/blue swap
- * doesn't change it.
+ * Radar sweep: a faint beam turning clockwise from north, with a dim green
+ * afterglow over kSweepTrailDeg behind it. Drawn under the rings, runways and
+ * aircraft. Pure green (R == B) so the panel's red/blue swap doesn't change it.
+ * The beam moves the same angle every frame (one turn per kSweepPeriodMs at the
+ * sweep frame rate), so uneven frame times slow it a touch instead of making it
+ * jump.
  */
-constexpr unsigned long kSweepPeriodMs = 4000;
-constexpr int kSweepTrailDeg = 48;
+constexpr unsigned long kSweepPeriodMs = 6000;
+constexpr int kSweepTrailDeg = 30;
 constexpr int kSweepStepDeg = 3;          // afterglow drawn as wedges this wide
-constexpr uint8_t kSweepTrailPeakG = 140; // afterglow green right behind the beam
-constexpr uint8_t kSweepBeamRB = 80;      // beam: light green
-constexpr uint8_t kSweepBeamG = 255;
+constexpr uint8_t kSweepTrailPeakG = 80;  // afterglow green right behind the beam
+constexpr uint8_t kSweepBeamRB = 0;
+constexpr uint8_t kSweepBeamG = 150;      // beam: about as bright as the rings
 
 /** RGB565 palette targets (applied in initPalette). */
 constexpr uint8_t kBgR = 4;

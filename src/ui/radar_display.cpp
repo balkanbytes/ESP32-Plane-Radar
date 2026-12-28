@@ -1642,10 +1642,18 @@ void drawScaleLabel(int cx, int cy, int outer_radius) {
                                scaleLabelAnchorX(cx, outer_radius), cy);
 }
 
-/** Sweep angle in degrees, clockwise from north, from the clock. */
-float sweepAngleDeg() {
-  return static_cast<float>(millis() % radar::kSweepPeriodMs) * 360.0f /
-         static_cast<float>(radar::kSweepPeriodMs);
+/** Sweep angle in degrees, clockwise from north. Advances a fixed step per
+ *  frame drawn (see kSweepPeriodMs). */
+float s_sweep_deg = 0.0f;
+
+float nextSweepAngleDeg() {
+  constexpr float kStepDeg = 360.0f * static_cast<float>(config::kSweepRedrawIntervalMs) /
+                             static_cast<float>(radar::kSweepPeriodMs);
+  s_sweep_deg += kStepDeg;
+  if (s_sweep_deg >= 360.0f) {
+    s_sweep_deg -= 360.0f;
+  }
+  return s_sweep_deg;
 }
 
 /** Point on the circle of radius r at bearing deg (clockwise from north). */
@@ -1657,7 +1665,7 @@ void bearingPoint(int cx, int cy, float r, float deg, int* x, int* y) {
 
 template <typename Gfx>
 void drawSweep(Gfx& gfx, int cx, int cy, int radius) {
-  const float beam = sweepAngleDeg();
+  const float beam = nextSweepAngleDeg();
   const int steps = radar::kSweepTrailDeg / radar::kSweepStepDeg;
   // Afterglow: thin wedges from the beam backwards, dimmer each step. Each
   // wedge starts a little before the previous one ended so no seams show.
@@ -1677,9 +1685,8 @@ void drawSweep(Gfx& gfx, int cx, int cy, int radius) {
   }
   int bx, by;
   bearingPoint(cx, cy, static_cast<float>(radius), beam, &bx, &by);
-  gfx.drawWideLine(cx, cy, bx, by, 1.0f,
-                   gfx.color565(radar::kSweepBeamRB, radar::kSweepBeamG,
-                                radar::kSweepBeamRB));
+  gfx.drawLine(cx, cy, bx, by,
+               gfx.color565(radar::kSweepBeamRB, radar::kSweepBeamG, radar::kSweepBeamRB));
 }
 
 template <typename Gfx>
