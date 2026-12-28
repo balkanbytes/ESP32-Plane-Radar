@@ -32,7 +32,7 @@ I also changed how the board tracks aircraft between updates, handles a busy sky
 - One [1.28" round display](https://www.amazon.com/Teyleten-Robot-Display-Interface-240x240/dp/B0B7TFRNN1). Look for **GC9A01, 240 × 240, SPI, 7 pins**.
 - Seven short wires or a spare 6S balance lead, a soldering iron and solder
 - A USB-C **data** cable for the install and a USB phone charger to power it afterward
-- Optional 3D printed case, either [the original](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) or the [radar station remix](https://makerworld.com/en/models/2898321)
+- Optional 3D printed case: [the original](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083), the [radar station remix](https://makerworld.com/en/models/2898321) or [my slim snap-together version](enclosure/README.md)
 
 Both Amazon links are for three-packs. Split them with two friends and you each have a board and a screen.
 
