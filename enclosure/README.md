@@ -2,7 +2,7 @@
 
 A four-part snap-together case for the ESP32-C3 Super Mini and 1.28" round display. No screws or glue.
 
-![Plane Radar case](preview.png)
+![Render of the finished case with sample traffic on the screen](../docs/case/hero.jpg)
 
 The snap-on front worked on the previous print. This slimmer version hasn't been printed yet.
 
@@ -17,6 +17,8 @@ Open `plane-radar-case-P2S.3mf` for all four parts, laid out for a Bambu P2S. Fo
 It takes about 22 g of filament.
 
 ## Put it together
+
+![Exploded view with the bezel, display, body, BOOT button, ESP32-C3, balance lead and base labeled](../docs/case/exploded.jpg)
 
 This case is built around the 6S balance lead shown in the [main guide](../README.md#1-wire-the-display). Test the radar before you close it up.
 

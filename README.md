@@ -1,5 +1,9 @@
 # Plane Radar
 
+![Plane Radar in a black snap-together case, with a United 737 on the round screen](docs/case/hero.jpg)
+
+*A render of my snap-together case with sample traffic on the screen.*
+
 I built [MatixYo’s Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar) and started tinkering with the firmware. I wanted Hanscom Field (KBED) on the map, and I wanted to know what just flew over the house without looking up codes like `B39M`.
 
 The whole thing is an ESP32-C3 and a 1.28" round screen. It gets nearby aircraft positions from [adsb.fi](https://adsb.fi) over Wi-Fi about every five seconds. You don’t need an ADS-B receiver.
@@ -24,7 +28,7 @@ MatixYo designed the hardware and case and wrote the original firmware. Here’s
 
 I also changed how the board tracks aircraft between updates, handles a busy sky and recovers when the feed drops. [Firmware notes and source build](TECHNICAL.md)
 
-[Parts](#parts-for-one-radar) · [Wiring](#1-wire-the-display) · [Install](#2-install-the-firmware) · [Setup](#3-set-your-location-and-wi-fi) · [Troubleshooting](#if-something-looks-wrong)
+[Parts](#parts-for-one-radar) · [Case](#3d-printed-case) · [Wiring](#1-wire-the-display) · [Install](#2-install-the-firmware) · [Setup](#3-set-your-location-and-wi-fi) · [Troubleshooting](#if-something-looks-wrong)
 
 ## Parts for one radar
 
@@ -37,6 +41,14 @@ I also changed how the board tracks aircraft between updates, handles a busy sky
 Both Amazon links are for three-packs. Split them with two friends and you each have a board and a screen.
 
 You’ll also need a Windows 10 or 11 PC or a Mac with Chrome or Edge (Edge comes with Windows), a phone for setup and 2.4 GHz Wi-Fi with internet access. There’s nothing to compile.
+
+## 3D printed case
+
+<img src="docs/case/assembly.gif" width="420" alt="Animation of the case coming together: the screen goes into the bezel, the bezel slides down onto the body, then the button and base go in from below" />
+
+My version is four printed parts that snap together with no screws or glue. It's sized for the 6S balance lead below. This revision hasn't been printed yet.
+
+**[Print files and assembly steps](enclosure/README.md)**
 
 ## 1. Wire the display
 
