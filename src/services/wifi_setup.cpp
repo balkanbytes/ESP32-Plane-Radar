@@ -127,7 +127,7 @@ WiFiManagerParameter s_param_altcolors("alt_colors",
 
 /** One checkbox per ui::radar::Option, in enum order. */
 char s_option_attrs[][32] = {"type=\"checkbox\"", "type=\"checkbox\"",
-                             "type=\"checkbox\""};
+                             "type=\"checkbox\"", "type=\"checkbox\""};
 WiFiManagerParameter s_option_params[] = {
     WiFiManagerParameter("opt_trails", "Show aircraft trails", "T", 2,
                          s_option_attrs[0], WFM_LABEL_AFTER),
@@ -135,6 +135,8 @@ WiFiManagerParameter s_option_params[] = {
                          "T", 2, s_option_attrs[1], WFM_LABEL_AFTER),
     WiFiManagerParameter("opt_routes", "Look up routes (adsbdb.com)", "T", 2,
                          s_option_attrs[2], WFM_LABEL_AFTER),
+    WiFiManagerParameter("opt_sweep", "Show a radar sweep", "T", 2, s_option_attrs[3],
+                         WFM_LABEL_AFTER),
 };
 constexpr size_t kOptionCount = static_cast<size_t>(ui::radar::Option::kCount);
 static_assert(sizeof(s_option_params) / sizeof(s_option_params[0]) == kOptionCount,

@@ -30,6 +30,7 @@ OptionPref s_options[] = {
     {"trails", "Trails", true, true},
     {"infoCard", "Flight card", true, true},
     {"routes", "Route lookup", true, true},
+    {"sweep", "Radar sweep", true, true},
 };
 static_assert(sizeof(s_options) / sizeof(s_options[0]) ==
                   static_cast<size_t>(Option::kCount),

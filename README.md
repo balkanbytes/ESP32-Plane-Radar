@@ -19,6 +19,7 @@ MatixYo designed the hardware and case and wrote the original firmware. Here’s
 - Different symbols for light aircraft, heavies and helicopters. Aircraft are color coded by altitude. Military callsigns show up in pink and emergencies flash red and white.
 - Smaller airfields on the map. The original only draws major airports like Logan. Mine adds Hanscom Field (KBED) with its runways, and you can add your own field with a rebuild (see the [firmware notes](TECHNICAL.md#range-and-display)).
 - Less overlap between labels and a setup page where you can paste coordinates from Maps and turn individual features on or off.
+- A radar sweep, the classic turning beam. Turn it off on the setup page if you'd rather not have it.
 - A second Wi-Fi network with its own location, so you can run it off a phone hotspot at the field. See [Taking it to the field](#taking-it-to-the-field).
 
 I also changed how the board tracks aircraft between updates, handles a busy sky and recovers when the feed drops. [Firmware notes and source build](TECHNICAL.md)

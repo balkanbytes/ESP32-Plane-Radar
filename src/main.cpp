@@ -26,6 +26,34 @@ unsigned long g_wifi_down_since = 0;
 unsigned long g_last_reconnect_ms = 0;
 unsigned long g_last_redraw_ms = 0;
 
+// Frame timing for the serial log: frames drawn, total and worst draw time.
+uint32_t g_frames = 0;
+uint32_t g_frame_us_total = 0;
+uint32_t g_frame_us_max = 0;
+unsigned long g_frame_stats_since = 0;
+
+void noteFrameTime(uint32_t us) {
+  ++g_frames;
+  g_frame_us_total += us;
+  g_frame_us_max = us > g_frame_us_max ? us : g_frame_us_max;
+  const unsigned long now = millis();
+  if (g_frame_stats_since == 0) {
+    g_frame_stats_since = now;
+  }
+  const unsigned long span = now - g_frame_stats_since;
+  if (span >= config::kFrameStatsIntervalMs) {
+    Serial.printf("display: %.1f fps, frame %lu ms avg, %lu ms max%s\n",
+                  g_frames * 1000.0f / span,
+                  static_cast<unsigned long>(g_frame_us_total / g_frames / 1000),
+                  static_cast<unsigned long>(g_frame_us_max / 1000),
+                  ui::radar::option(ui::radar::Option::kSweep) ? " (sweep on)" : "");
+    g_frames = 0;
+    g_frame_us_total = 0;
+    g_frame_us_max = 0;
+    g_frame_stats_since = now;
+  }
+}
+
 void showRadarIfConnected() {
   if (WiFi.status() != WL_CONNECTED) {
     g_radar_visible = false;
@@ -185,11 +213,15 @@ void loop() {
     g_wifi_down_since = 0;
     if (!g_radar_visible) {
       showRadarIfConnected();
-    } else if (millis() - g_last_redraw_ms >= config::kRadarRedrawIntervalMs) {
+    } else if (millis() - g_last_redraw_ms >= (ui::radar::option(ui::radar::Option::kSweep)
+                                                   ? config::kSweepRedrawIntervalMs
+                                                   : config::kRadarRedrawIntervalMs)) {
       // Redraw at 4 Hz with dead-reckoned positions; the ADS-B fetch runs on
       // its own task (adsbFetchTask).
       g_last_redraw_ms = millis();
+      const uint32_t t0 = micros();
       ui::radarDisplayRefreshAircraft();
+      noteFrameTime(micros() - t0);
     }
   }
 

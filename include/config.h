@@ -152,6 +152,11 @@ constexpr unsigned long kRouteLookupWindowMs = 3000;
  *  is smooth. ~4 Hz = 250 ms (panel scanout caps at ~24 Hz; the full-frame
  *  recompose+present is the practical limit ~10-15 Hz). */
 constexpr unsigned long kRadarRedrawIntervalMs = 250;
+/** Redraw interval while the radar sweep is on, so the beam moves smoothly
+ *  (aircraft positions are dead-reckoned every frame either way). */
+constexpr unsigned long kSweepRedrawIntervalMs = 80;
+/** How often the serial log reports frame rate and frame time. */
+constexpr unsigned long kFrameStatsIntervalMs = 10000;
 /** Legacy scale unused — fetch uses radar::fetchRadiusKm() to screen edge. */
 constexpr float kAdsbFetchRadiusScale = 1.0f;
 /** false = hide aircraft with alt_baro "ground"; true = show them too. */

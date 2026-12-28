@@ -59,6 +59,7 @@ enum class Option : uint8_t {
   kTrails,      // fading track behind each aircraft
   kFlightCard,  // details card for the nearest aircraft / any emergency
   kRoutes,      // origin-destination lookups from adsbdb.com
+  kSweep,       // rotating radar sweep (redraws faster while on)
   kCount,
 };
 bool option(Option which);

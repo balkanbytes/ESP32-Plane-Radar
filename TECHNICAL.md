@@ -60,7 +60,7 @@ The runway overlay includes large airports plus Hanscom. To add another field, e
 
 ## Traffic and route lookups
 
-[The ADS-B client](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/src/services/adsb_client.cpp) requests traffic around the saved coordinates, out to the screen edge. It parses one aircraft at a time and keeps up to 64. The display redraws about four times per second, estimating positions from speed and track for up to 30 seconds after an update.
+[The ADS-B client](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/src/services/adsb_client.cpp) requests traffic around the saved coordinates, out to the screen edge. It parses one aircraft at a time and keeps up to 64. The display redraws about four times per second, or about 12 times per second with the radar sweep on, estimating positions from speed and track for up to 30 seconds after an update. The sweep turns once every 4 seconds and is drawn under the rings and aircraft. The serial log reports frame rate and draw time every 10 seconds.
 
 After a minute without a fresh fix from a previously working feed, the display clears the aircraft and shows the last error. After three minutes of failed requests with Wi-Fi up, the board restarts. It only does this if at least one request succeeded since boot. The serial log includes aircraft count, free memory, largest free block and remaining stack space.
 

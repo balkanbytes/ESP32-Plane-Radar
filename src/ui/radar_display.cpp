@@ -1642,6 +1642,46 @@ void drawScaleLabel(int cx, int cy, int outer_radius) {
                                scaleLabelAnchorX(cx, outer_radius), cy);
 }
 
+/** Sweep angle in degrees, clockwise from north, from the clock. */
+float sweepAngleDeg() {
+  return static_cast<float>(millis() % radar::kSweepPeriodMs) * 360.0f /
+         static_cast<float>(radar::kSweepPeriodMs);
+}
+
+/** Point on the circle of radius r at bearing deg (clockwise from north). */
+void bearingPoint(int cx, int cy, float r, float deg, int* x, int* y) {
+  const float a = deg * kDegToRad;
+  *x = cx + static_cast<int>(lroundf(r * sinf(a)));
+  *y = cy - static_cast<int>(lroundf(r * cosf(a)));
+}
+
+template <typename Gfx>
+void drawSweep(Gfx& gfx, int cx, int cy, int radius) {
+  const float beam = sweepAngleDeg();
+  const int steps = radar::kSweepTrailDeg / radar::kSweepStepDeg;
+  // Afterglow: thin wedges from the beam backwards, dimmer each step. Each
+  // wedge starts a little before the previous one ended so no seams show.
+  for (int i = steps - 1; i >= 0; --i) {
+    const float t = 1.0f - static_cast<float>(i) / static_cast<float>(steps);
+    const float k = t * t;  // fades fast at first, then lingers faintly
+    const uint8_t g = static_cast<uint8_t>(
+        radar::kBgG + (radar::kSweepTrailPeakG - radar::kBgG) * k);
+    const uint8_t rb = static_cast<uint8_t>(radar::kBgR * (1.0f - k));
+    const uint16_t color = gfx.color565(rb, g, rb);
+    const float a0 = beam - static_cast<float>((i + 1) * radar::kSweepStepDeg);
+    const float a1 = beam - static_cast<float>(i * radar::kSweepStepDeg) + 0.5f;
+    int x0, y0, x1, y1;
+    bearingPoint(cx, cy, static_cast<float>(radius), a0, &x0, &y0);
+    bearingPoint(cx, cy, static_cast<float>(radius), a1, &x1, &y1);
+    gfx.fillTriangle(cx, cy, x0, y0, x1, y1, color);
+  }
+  int bx, by;
+  bearingPoint(cx, cy, static_cast<float>(radius), beam, &bx, &by);
+  gfx.drawWideLine(cx, cy, bx, by, 1.0f,
+                   gfx.color565(radar::kSweepBeamRB, radar::kSweepBeamG,
+                                radar::kSweepBeamRB));
+}
+
 template <typename Gfx>
 void drawStaticGrid(Gfx& gfx) {
   initLabelMetrics();
@@ -1652,6 +1692,9 @@ void drawStaticGrid(Gfx& gfx) {
   const int grid_r = radar::kGridOuterRadius;
 
   gfx.fillScreen(radar::kColorBackground);
+  if (radar::option(radar::Option::kSweep)) {
+    drawSweep(gfx, cx, cy, grid_r);
+  }
   drawRings(cx, cy, grid_r);
   drawCrosshairs(cx, cy, grid_r, radar::kColorGrid);
   initPalette();
