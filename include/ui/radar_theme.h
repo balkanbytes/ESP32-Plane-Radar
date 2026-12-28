@@ -154,7 +154,7 @@ constexpr int kSweepTrailDeg = 30;
 constexpr int kSweepStepDeg = 3;          // afterglow drawn as wedges this wide
 constexpr uint8_t kSweepTrailPeakG = 80;  // afterglow green right behind the beam
 constexpr uint8_t kSweepBeamRB = 0;
-constexpr uint8_t kSweepBeamG = 150;      // beam: about as bright as the rings
+constexpr uint8_t kSweepBeamG = 255;      // beam: full green, one pixel wide
 
 /** RGB565 palette targets (applied in initPalette). */
 constexpr uint8_t kBgR = 4;
