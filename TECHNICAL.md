@@ -82,10 +82,6 @@ At boot, with both saved, the radar scans once and then alternates between the t
 
 The rules (field parsing, which network to try first, HTML escaping) are in [`second_network_rules.cpp`](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/src/services/second_network_rules.cpp), which has no Arduino dependencies.
 
-## CrowPanel 2.1"
-
-The same code also builds for the Elecrow CrowPanel 2.1" (ESP32-S3, 480×480) with `pio run -e crowpanel21`. I don't have one, so it has only been built and rendered on a PC, never run on the real board. Its settings are in the CrowPanel section of `include/config.h`.
-
 ## Credits
 
 - [MatixYo’s ESP32 Plane Radar](https://github.com/MatixYo/ESP32-Plane-Radar), original design and firmware, [MIT license](https://github.com/balkanbytes/ESP32-Plane-Radar/blob/main/LICENSE)
