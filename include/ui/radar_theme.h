@@ -145,9 +145,8 @@ constexpr int kHighlightRingPx = 1;
  * Radar sweep: a faint beam turning clockwise from north, with a dim green
  * afterglow over kSweepTrailDeg behind it. Drawn under the rings, runways and
  * aircraft. Pure green (R == B) so the panel's red/blue swap doesn't change it.
- * The beam moves the same angle every frame (one turn per kSweepPeriodMs at the
- * sweep frame rate), so uneven frame times slow it a touch instead of making it
- * jump.
+ * The beam angle comes from the clock, so it turns at this speed whatever frame
+ * rate the board manages.
  */
 constexpr unsigned long kSweepPeriodMs = 6000;
 constexpr int kSweepTrailDeg = 30;

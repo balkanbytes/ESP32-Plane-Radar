@@ -30,11 +30,13 @@ unsigned long g_last_redraw_ms = 0;
 uint32_t g_frames = 0;
 uint32_t g_frame_us_total = 0;
 uint32_t g_frame_us_max = 0;
+uint32_t g_push_us_total = 0;
 unsigned long g_frame_stats_since = 0;
 
 void noteFrameTime(uint32_t us) {
   ++g_frames;
   g_frame_us_total += us;
+  g_push_us_total += ui::radarDisplayLastPushUs();
   g_frame_us_max = us > g_frame_us_max ? us : g_frame_us_max;
   const unsigned long now = millis();
   if (g_frame_stats_since == 0) {
@@ -42,14 +44,17 @@ void noteFrameTime(uint32_t us) {
   }
   const unsigned long span = now - g_frame_stats_since;
   if (span >= config::kFrameStatsIntervalMs) {
-    Serial.printf("display: %.1f fps, frame %lu ms avg, %lu ms max%s\n",
+    Serial.printf("display: %.1f fps, frame %lu ms avg (%lu draw + %lu send), %lu ms max%s\n",
                   g_frames * 1000.0f / span,
                   static_cast<unsigned long>(g_frame_us_total / g_frames / 1000),
+                  static_cast<unsigned long>((g_frame_us_total - g_push_us_total) / g_frames / 1000),
+                  static_cast<unsigned long>(g_push_us_total / g_frames / 1000),
                   static_cast<unsigned long>(g_frame_us_max / 1000),
                   ui::radar::option(ui::radar::Option::kSweep) ? " (sweep on)" : "");
     g_frames = 0;
     g_frame_us_total = 0;
     g_frame_us_max = 0;
+    g_push_us_total = 0;
     g_frame_stats_since = now;
   }
 }

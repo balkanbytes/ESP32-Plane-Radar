@@ -27,6 +27,21 @@ size_t s_label_box_count = 0;
 
 // One bit per airport (bool arrays were 2.3 KB of RAM).
 std::bitset<data::large_airports::kAirportCount> s_in_range;
+
+/** Runways whose airport is within range of the center. Checking all 1,156
+ *  airports costs a cosf and sqrtf each, which is slow on the C3 (no FPU) at
+ *  several frames a second, so it's redone only when the center or range
+ *  changes. Same order as the table, so labels come out the same. */
+constexpr size_t kMaxNearRunways = 96;
+struct NearRunways {
+  bool valid = false;
+  double lat = 0.0;
+  double lon = 0.0;
+  float radius_km = 0.0f;
+  uint16_t count = 0;
+  uint16_t idx[kMaxNearRunways];
+};
+NearRunways s_near;
 std::bitset<data::large_airports::kAirportCount> s_label_pending;
 
 bool s_runway_label_ready = false;
@@ -468,6 +483,35 @@ size_t airportLabelCount() { return s_label_box_count; }
 
 const LabelBox& airportLabel(size_t i) { return s_label_boxes[i]; }
 
+void refreshNearRunways(float radius_km) {
+  const double lat = services::location::lat();
+  const double lon = services::location::lon();
+  if (s_near.valid && s_near.lat == lat && s_near.lon == lon &&
+      s_near.radius_km == radius_km) {
+    return;
+  }
+  s_near.valid = true;
+  s_near.lat = lat;
+  s_near.lon = lon;
+  s_near.radius_km = radius_km;
+  s_near.count = 0;
+  s_in_range.reset();
+  for (size_t i = 0; i < data::large_airports::kAirportCount; ++i) {
+    const auto& ap = data::large_airports::kAirports[i];
+    float dx_km = 0.0f;
+    float dy_km = 0.0f;
+    float dist_km = 0.0f;
+    offsetKmFromCenter(e7ToDeg(ap.lat_e7), e7ToDeg(ap.lon_e7), &dx_km, &dy_km, &dist_km);
+    s_in_range[i] = (dist_km <= radius_km);
+  }
+  for (size_t i = 0; i < data::large_airports::kRunwayCount && s_near.count < kMaxNearRunways;
+       ++i) {
+    if (s_in_range[data::large_airports::kRunways[i].airport_idx]) {
+      s_near.idx[s_near.count++] = static_cast<uint16_t>(i);
+    }
+  }
+}
+
 void drawLargeAirportRunways(lgfx::LGFXBase& gfx) {
   s_label_box_count = 0;
   if (!radar::showRunways()) {
@@ -480,24 +524,12 @@ void drawLargeAirportRunways(lgfx::LGFXBase& gfx) {
   static AirportRunways labels[kMaxAirportLabels];
   size_t label_count = 0;
 
-  s_in_range.reset();
+  refreshNearRunways(radius_km);
   s_label_pending.reset();
 
-  for (size_t i = 0; i < data::large_airports::kRunwayCount; ++i) {
-    const auto& rw = data::large_airports::kRunways[i];
+  for (uint16_t n = 0; n < s_near.count; ++n) {
+    const auto& rw = data::large_airports::kRunways[s_near.idx[n]];
     const uint16_t ap_idx = rw.airport_idx;
-    if (!s_in_range[ap_idx]) {
-      const auto& ap = data::large_airports::kAirports[ap_idx];
-      float dx_km = 0.0f;
-      float dy_km = 0.0f;
-      float dist_km = 0.0f;
-      offsetKmFromCenter(e7ToDeg(ap.lat_e7), e7ToDeg(ap.lon_e7), &dx_km, &dy_km,
-                         &dist_km);
-      s_in_range[ap_idx] = (dist_km <= radius_km);
-    }
-    if (!s_in_range[ap_idx]) {
-      continue;
-    }
     RunwaySeg seg;
     if (!drawRunwayLine(gfx, rw, &seg)) {
       continue;

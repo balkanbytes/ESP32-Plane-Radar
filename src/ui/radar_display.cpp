@@ -62,6 +62,7 @@ int s_scale_label_h = 0;
 
 lgfx::LovyanGFX* s_draw = &tft;
 LGFX_Sprite s_frame(&tft);
+uint32_t s_last_push_us = 0;  // time spent sending the last frame to the panel
 bool s_frame_ready = false;
 
 class DrawScope {
@@ -1642,18 +1643,11 @@ void drawScaleLabel(int cx, int cy, int outer_radius) {
                                scaleLabelAnchorX(cx, outer_radius), cy);
 }
 
-/** Sweep angle in degrees, clockwise from north. Advances a fixed step per
- *  frame drawn (see kSweepPeriodMs). */
-float s_sweep_deg = 0.0f;
-
+/** Sweep angle in degrees, clockwise from north, from the clock: one turn
+ *  per kSweepPeriodMs whatever the frame rate. */
 float nextSweepAngleDeg() {
-  constexpr float kStepDeg = 360.0f * static_cast<float>(config::kSweepRedrawIntervalMs) /
-                             static_cast<float>(radar::kSweepPeriodMs);
-  s_sweep_deg += kStepDeg;
-  if (s_sweep_deg >= 360.0f) {
-    s_sweep_deg -= 360.0f;
-  }
-  return s_sweep_deg;
+  return static_cast<float>(millis() % radar::kSweepPeriodMs) * 360.0f /
+         static_cast<float>(radar::kSweepPeriodMs);
 }
 
 /** Point on the circle of radius r at bearing deg (clockwise from north). */
@@ -1734,7 +1728,9 @@ void renderFrame() {
     const DrawScope scope(s_frame);
     drawAircraft();
   }
+  const uint32_t t0 = micros();
   s_frame.pushSprite(0, 0);
+  s_last_push_us = micros() - t0;
   tft.setTextDatum(textdatum_t::top_left);
 }
 
@@ -1771,6 +1767,8 @@ void radarDisplayDraw() {
   drawAircraft();
   tft.setTextDatum(textdatum_t::top_left);
 }
+
+uint32_t radarDisplayLastPushUs() { return s_last_push_us; }
 
 void radarDisplayRefreshAircraft() {
   initPalette();
