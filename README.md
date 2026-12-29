@@ -16,7 +16,7 @@ The whole thing is an ESP32-C3 and a 1.28" round screen. It gets nearby aircraft
 
 ## What I changed
 
-MatixYo designed the hardware and the original case and wrote the original firmware. Here’s what I added to my version.
+I modeled my build and case on MatixYo’s, and my firmware started as a copy of his. Here’s what I added to my version.
 
 - A flight card for the closest plane inside the first ring. It shows the airline, aircraft, altitude, distance and route when available. That `B39M` is a Boeing 737 MAX 9.
 - A minute of flight history so you can see a turn onto final, plus climb and descent arrows.
